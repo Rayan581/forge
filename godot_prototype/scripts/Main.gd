@@ -21,6 +21,8 @@ var max_shake_roll: float = 0.04
 
 # Snapshot of telemetry + a clock at the moment the current level began
 var level_start_time_msec: int = 0
+const MIN_FLOOR_CLEAR_FRAMES := 3 # an escape within this many frames of building the floor is a stale event
+var level_built_frame: int = -100
 var level_start_deaths: int = 0
 var level_start_damage_taken: float = 0.0
 
@@ -41,9 +43,19 @@ var settings: GameSettings
 var floor_rating: FloorRating
 var consent_screen: ConsentScreen = null
 var pause_menu: PauseMenu
+const VictoryScreenScript = preload("res://scripts/ui/VictoryScreen.gd")
+var victory_screen # VictoryScreen; run goal: shown after the Final Boss floor
 ## True from the moment the exit portal is used until the next floor is built (blocks re-entry while
 ## the rating prompt / calibration banner is up).
 var _floor_transition: bool = false
+
+## Tutorial floor (TutorialLevel) played before Floor 1 of every run started from the menu. While it
+## runs current_dungeon_level is 0 and telemetry recording is off: nothing from it reaches the study
+## corpus, the Judge or the PPO policy.
+var in_tutorial: bool = false
+var tutorial: TutorialLevel = null
+## Difficulty score of the floor that unlocked the Final Boss (shown on its banner).
+var final_boss_trigger_score: int = 0
 
 func _ready() -> void:
 	difficulty_manager = DifficultyManager.new()
@@ -52,7 +64,7 @@ func _ready() -> void:
 	
 	telemetry_logger = TelemetryLogger.new()
 	settings = GameSettings.new().load_from_disk()
-	telemetry_logger.consent_given = settings.consent_given
+	_apply_session_consent()
 	dungeon_generator = DungeonGenerator.new()
 	_apply_cmdline_mode()
 
@@ -71,9 +83,10 @@ func _ready() -> void:
 	defense_overlay.regenerate_room_requested.connect(_on_rebuild_dungeon_requested)
 	defense_overlay.parameters_updated.connect(_on_parameters_updated)
 	defense_overlay.auto_kill_toggled.connect(_on_auto_kill_toggled)
+	defense_overlay.final_boss_requested.connect(_on_final_boss_requested)
 	
 	# Connect Main Menu signals
-	main_menu.start_run_requested.connect(_on_start_run_requested)
+	main_menu.start_run_requested.connect(_on_play_pressed)
 	main_menu.settings_changed.connect(_on_settings_changed)
 	main_menu.setup(settings)
 
@@ -83,8 +96,11 @@ func _ready() -> void:
 	add_child(pause_menu)
 	pause_menu.main_menu_requested.connect(_return_to_main_menu)
 	pause_menu.quit_requested.connect(_quit_game)
-	if not settings.consent_decided:
-		_show_consent_screen()
+	victory_screen = VictoryScreenScript.new()
+	add_child(victory_screen)
+	victory_screen.main_menu_requested.connect(_return_to_main_menu)
+	victory_screen.quit_requested.connect(_quit_game)
+	# Consent is asked every time the player presses Play (see _on_play_pressed), not at launch.
 	
 	# Hide player completely until Start Run is clicked from Menu
 	player.visible = false
@@ -117,26 +133,38 @@ func _show_consent_screen() -> void:
 	add_child(consent_screen)
 	consent_screen.decided.connect(_on_consent_decided)
 
+## Per-play consent: the answer covers this run only. Yes = telemetry is recorded and the post-floor
+## difficulty rating is shown; No = nothing is written and no rating is asked.
 func _on_consent_decided(consent: bool) -> void:
 	settings.set_consent(consent)
 	consent_screen = null
 	_on_settings_changed()
+	if not game_started:
+		_begin_run(true)
 
 func _on_settings_changed() -> void:
-	telemetry_logger.consent_given = settings.consent_given
+	_apply_session_consent()
 	main_menu.refresh_settings()
+
+## Copies the consent answer of this run into the logger: consent flag on the session row, and
+## whether anything is written to disk at all (off during the tutorial whatever the answer).
+func _apply_session_consent() -> void:
+	telemetry_logger.consent_given = settings.consent_given
+	telemetry_logger.recording_enabled = settings.consent_given and not in_tutorial
 
 ## Esc during a run opens the pause menu (everything else that owns Esc is closed or handles it first).
 func _unhandled_input(event: InputEvent) -> void:
 	if not event.is_action_pressed("ui_cancel") or event.is_echo():
 		return
 	if _can_pause():
-		pause_menu.open("Floor %d  ·  %s" % [current_dungeon_level, _fmt_time(telemetry_logger.elapsed_seconds)])
+		var where := "Tutorial" if in_tutorial else "Floor %d" % current_dungeon_level
+		pause_menu.open("%s  ·  %s" % [where, _fmt_time(telemetry_logger.elapsed_seconds)])
 		get_viewport().set_input_as_handled()
 
 func _can_pause() -> bool:
 	return game_started and not _floor_transition and not pause_menu.is_open \
 		and not floor_rating.is_open and consent_screen == null and not main_menu.visible \
+		and not victory_screen.is_open \
 		and not get_tree().paused
 
 func _fmt_time(sec: float) -> String:
@@ -154,11 +182,12 @@ func _return_to_main_menu() -> void:
 	else:
 		difficulty_manager.apply_calibration_level(1)
 	defense_overlay.sync_ui_with_manager()
-	for child in dungeon_container.get_children():
-		child.queue_free()
+	_clear_dungeon_container()
 	active_rooms.clear()
 	game_started = false
 	_floor_transition = false
+	in_tutorial = false
+	tutorial = null
 	current_dungeon_level = 1
 	level_splash.visible = false
 	player.visible = false
@@ -184,14 +213,83 @@ func _notification(what: int) -> void:
 		_save_session_if_played()
 		telemetry_logger.close()
 
+## Main menu -> Enter the Dungeon: ask for consent for this run, then the tutorial, then Floor 1.
+func _on_play_pressed() -> void:
+	if game_started or consent_screen != null:
+		return
+	_show_consent_screen()
+
+## Starts a run straight at Floor 1 with the stored consent answer (no prompt, no tutorial).
+## Used by tests and tools; players come through _on_play_pressed().
 func _on_start_run_requested() -> void:
+	_begin_run(false)
+
+func _begin_run(with_tutorial: bool) -> void:
 	game_started = true
+	_apply_session_consent()
 	floor_rating.reset_for_new_run() # "Don't ask again" lasts for one run only
 	player.visible = true
 	player.set_physics_process(true)
 	defense_overlay.visible = true
+	if with_tutorial:
+		call_deferred("build_tutorial")
+	else:
+		call_deferred("build_new_dungeon", 1)
+
+## Builds the hand-made tutorial floor (TutorialLevel). No telemetry floor is opened for it.
+func build_tutorial() -> void:
+	in_tutorial = true
+	_apply_session_consent() # recording off while in the tutorial
+	current_dungeon_level = 0
+	_clear_dungeon_container()
+	active_rooms.clear()
+	tutorial = TutorialLevel.new()
+	tutorial.skip_requested.connect(_finish_tutorial, CONNECT_DEFERRED)
+	var data: Dictionary = tutorial.build_layout(dungeon_generator)
+	for pos in data.keys():
+		var r_inst = room_scene.instantiate()
+		dungeon_container.add_child(r_inst)
+		r_inst.telemetry_logger = telemetry_logger
+		r_inst.initialize_room(data[pos], difficulty_manager)
+		tutorial.populate(r_inst)
+		r_inst.room_entered.connect(_on_room_entered)
+		r_inst.enemy_killed.connect(func(): add_camera_trauma(0.18))
+		r_inst.enemy_damaged_in_room.connect(func(amount, p): spawn_damage_floater(p, amount, false))
+		r_inst.player_hit_hazard.connect(func(): add_camera_trauma(0.30))
+		r_inst.dungeon_escaped.connect(_on_dungeon_escaped)
+		active_rooms[pos] = r_inst
+	var start_pos: Vector2i = dungeon_generator.start_room_pos
+	current_player_room_pos = start_pos
+	defense_overlay.setup_minimap(data, start_pos)
+	_show_room_info(start_pos)
+	player.reset(data[start_pos].world_pos)
+	_floor_transition = false
+	level_built_frame = Engine.get_process_frames()
+	if level_splash:
+		level_splash.show_level_announcement(0, true, {
+			"title": "Tutorial",
+			"subtitle": "Learn the ropes · nothing here is recorded",
+			"description": "Follow the marks on the floor. The portal in the last room starts Floor 1.",
+			"rooms": data.size(),
+		}, 0, "Tutorial")
+
+## Tutorial exit portal or skip portal: start the real run on Floor 1 with a fresh telemetry session.
+func _finish_tutorial() -> void:
+	if not in_tutorial or _floor_transition:
+		return
+	_floor_transition = true
+	in_tutorial = false
+	tutorial = null
+	telemetry_logger.start_new_session() # nothing counted during the tutorial carries over
+	_apply_session_consent()
 	call_deferred("build_new_dungeon", 1)
 
+## HUD room/floor line; the tutorial reads "Tutorial" instead of "Floor 0".
+func _show_room_info(grid_pos: Vector2i) -> void:
+	var is_calibrating = difficulty_manager.is_in_calibration(current_dungeon_level)
+	defense_overlay.update_room_info(current_dungeon_level, grid_pos, is_calibrating)
+	if in_tutorial:
+		defense_overlay.room_label.text = "Tutorial"
 func _process(delta: float) -> void:
 	telemetry_logger.update_time(delta)
 	telemetry_logger.record_frame(delta) # [telemetry] frame-time stats per floor
@@ -250,8 +348,7 @@ func build_new_dungeon(level_num: int, rebuild: bool = false) -> void:
 	defense_overlay.sync_ui_with_manager()
 	
 	# Clear old rooms
-	for child in dungeon_container.get_children():
-		child.queue_free()
+	_clear_dungeon_container()
 	active_rooms.clear()
 	
 	# 1. Procedurally generate dungeon layout on grid
@@ -301,13 +398,20 @@ func build_new_dungeon(level_num: int, rebuild: bool = false) -> void:
 		telemetry_logger.begin_floor(level_num, generated_data.size()) # [telemetry] reset per-floor counters, rooms_total
 	telemetry_logger.record_room_visited(start_pos) # [telemetry] the start room counts as visited
 	_floor_transition = false
+	level_built_frame = Engine.get_process_frames()
 
-	# 6. Display Level Splash banner
-	var diff_report = difficulty_manager.calculate_difficulty_score()
-	if level_splash:
+	# 6. Display Level Splash banner. The badge shows the Judge's prediction for this floor (ridge on
+	#    player ratings, 0-100 = (stars - 1) / 4); without a model file it is the old formula, rescaled.
+	var judge = difficulty_manager.judge_report()
+	print("[FORGE][JUDGE] Floor %d: predicted %.1f/5 stars (%s, old formula %d/100%s)" % [
+		level_num, judge.stars, judge.source, judge.formula_score,
+		", outside training range" if judge.ood > 0.0 else ""])
+	if level_splash and difficulty_manager.final_boss_active:
+		level_splash.show_final_boss_announcement(current_dungeon_level, final_boss_trigger_score)
+	elif level_splash:
 		level_splash.show_level_announcement(
 			current_dungeon_level, is_calibrating, cal_data,
-			diff_report.score, diff_report.label
+			judge.score, judge.label
 		)
 
 	# 7. Testing aid: Auto-Kill wipe if enabled
@@ -319,8 +423,7 @@ func _on_room_entered(room_node: Room) -> void:
 		current_player_room_pos = room_node.room_data.grid_pos
 		telemetry_logger.record_room_visited(current_player_room_pos) # [telemetry] exploration %
 		defense_overlay.update_minimap_player(current_player_room_pos)
-		var is_calibrating = difficulty_manager.is_in_calibration(current_dungeon_level)
-		defense_overlay.update_room_info(current_dungeon_level, current_player_room_pos, is_calibrating)
+		_show_room_info(current_player_room_pos)
 
 func _on_room_cleared(_room_node: Room) -> void:
 	telemetry_logger.record_room_cleared()
@@ -349,13 +452,31 @@ func _on_player_died() -> void:
 		player.reset(start_world_pos)
 		current_player_room_pos = start_pos
 		defense_overlay.update_minimap_player(start_pos)
-		var is_calibrating = difficulty_manager.is_in_calibration(current_dungeon_level)
-		defense_overlay.update_room_info(current_dungeon_level, start_pos, is_calibrating)
+		_show_room_info(start_pos)
+
+## Removes the previous floor at once. queue_free() alone keeps the old rooms alive (and their open exit
+## portals still listing the player as overlapping) until the end of the frame, so a stale portal could
+## fire dungeon_escaped on the NEW floor and clear it in 0.0 s.
+func _clear_dungeon_container() -> void:
+	for child in dungeon_container.get_children():
+		dungeon_container.remove_child(child)
+		child.queue_free()
 
 func _on_dungeon_escaped() -> void:
+	if in_tutorial:
+		_finish_tutorial() # the tutorial is never recorded, rated or fed to the policy
+		return
 	if _floor_transition:
 		return
+	# A floor cannot be cleared in the frame it was built: that is a stale or duplicate portal event.
+	if Engine.get_process_frames() - level_built_frame < MIN_FLOOR_CLEAR_FRAMES:
+		return
 	_floor_transition = true
+	# Run goal: the Final Boss floor is the last fight. It is scripted, so it records no floor row,
+	# asks no rating and runs no PPO step (the policy and its training data stay untouched).
+	if difficulty_manager.final_boss_active:
+		_on_final_boss_defeated()
+		return
 	# 1. Measure level performance
 	var completion_time_sec = float(Time.get_ticks_msec() - level_start_time_msec) / 1000.0
 	var deaths_this_level = telemetry_logger.total_deaths - level_start_deaths
@@ -371,6 +492,10 @@ func _on_dungeon_escaped() -> void:
 		"player_max_hp": player.max_health,
 		"difficulty_score": diff_report.score,
 	})
+
+	# The Judge's next prediction uses how this floor went (previous-floor context features)
+	difficulty_manager.set_previous_floor(completion_time_sec, deaths_this_level, damage_taken_this_level,
+		player.max_health, dungeon_generator.rooms.size(), diff_report.score)
 
 	# Post-floor difficulty rating (pauses the game; only for players who agreed to share data)
 	await _ask_floor_rating(current_dungeon_level)
@@ -410,6 +535,21 @@ func _on_dungeon_escaped() -> void:
 	if current_dungeon_level == 5 and not difficulty_manager.apex_trial_active and difficulty_manager.qualifies_for_apex_trial(deaths_this_level, damage_taken_this_level, player.max_health):
 		difficulty_manager.begin_apex_trial()
 		print("[FORGE][COLD-START] Clean Floor 5 -> Apex Trial unlocked (Floor 6, calibration)")
+
+	# Run goal: FINAL_BOSS_STREAK cleared adaptive floors in a row at/above the threshold summon the Final Boss.
+	if difficulty_manager.note_floor_for_final_boss(current_dungeon_level, diff_report.score):
+		final_boss_trigger_score = diff_report.score
+		difficulty_manager.begin_final_boss()
+		print("[FORGE][GOAL] Floor %d cleared at difficulty %d/100 (goal: %d floors >= %d) -> Final Boss on Floor %d" % [
+			current_dungeon_level, diff_report.score, DifficultyManager.FINAL_BOSS_STREAK,
+			DifficultyManager.FINAL_BOSS_SCORE_THRESHOLD, next_level])
+		telemetry_logger.save_to_file()
+		call_deferred("build_new_dungeon", next_level)
+		return
+	elif not difficulty_manager.is_in_calibration(current_dungeon_level):
+		print("[FORGE][GOAL] Floor %d difficulty %d/100 -> streak %d/%d (needs >= %d)" % [
+			current_dungeon_level, diff_report.score, difficulty_manager.final_boss_streak,
+			DifficultyManager.FINAL_BOSS_STREAK, DifficultyManager.FINAL_BOSS_SCORE_THRESHOLD])
 
 	# Special milestone: the last calibration floor (5, or 6 with the Apex Trial) finishes Cold-Start!
 	if difficulty_manager.is_in_calibration(current_dungeon_level) and current_dungeon_level == difficulty_manager.last_calibration_level():
@@ -468,10 +608,18 @@ func _on_dungeon_escaped() -> void:
 	telemetry_logger.save_to_file()
 	call_deferred("build_new_dungeon", next_level)
 
+## Final Boss beaten and its portal used: the game is complete.
+func _on_final_boss_defeated() -> void:
+	print("[FORGE][GOAL] Final Boss defeated on Floor %d -> game complete" % current_dungeon_level)
+	telemetry_logger.save_to_file()
+	player.set_physics_process(false)
+	victory_screen.open("Floors cleared: %d  ·  Time: %s  ·  Deaths: %d" % [
+		current_dungeon_level, _fmt_time(telemetry_logger.elapsed_seconds), telemetry_logger.total_deaths])
+
 ## Shows the 1-5 "how hard did that floor feel?" prompt and stores the answer on the floor row.
 func _ask_floor_rating(floor_num: int) -> void:
 	if settings == null or floor_rating == null or not settings.should_ask_rating():
-		return # no consent, or the player turned ratings off in the menu
+		return # the player did not agree to record this run
 	if floor_rating.stop_asking:
 		return # the player ticked "Don't ask again" on an earlier floor of this run
 	var value: int = await floor_rating.ask(floor_num)
@@ -503,5 +651,28 @@ func _kill_all_enemies_in_all_rooms() -> void:
 		if is_instance_valid(r):
 			r.kill_all_enemies()
 
+## Dev cheat (Defense Panel button): the next floor is the Final Boss floor, whatever the streak.
+func _on_final_boss_requested() -> void:
+	if not game_started or in_tutorial or _floor_transition or difficulty_manager.final_boss_active:
+		return
+	if difficulty_manager.is_baseline_mode():
+		return # the baselines have no run goal
+	_floor_transition = true # build_new_dungeon() clears it again
+	# The boss keeps the floor's enemy settings (and scales from them). Pressed early, those are the
+	# easy calibration settings (Floor 1: 12/100), which made a weak boss with a few enemies. Below the
+	# goal threshold use the hardest calibration floor's settings (68/100), like a real arrival does.
+	if difficulty_manager.calculate_difficulty_score().score < DifficultyManager.FINAL_BOSS_SCORE_THRESHOLD:
+		difficulty_manager.apply_calibration_level(5)
+		defense_overlay.sync_ui_with_manager()
+	final_boss_trigger_score = difficulty_manager.calculate_difficulty_score().score
+	difficulty_manager.begin_final_boss()
+	var next_level: int = maxi(current_dungeon_level + 1, difficulty_manager.last_calibration_level() + 1)
+	print("[FORGE][GOAL] Dev cheat: Final Boss on Floor %d (score %d/100)" % [next_level, final_boss_trigger_score])
+	telemetry_logger.save_to_file()
+	call_deferred("build_new_dungeon", next_level)
+
 func _on_rebuild_dungeon_requested() -> void:
+	if in_tutorial:
+		call_deferred("build_tutorial")
+		return
 	call_deferred("build_new_dungeon", current_dungeon_level, true)

@@ -38,6 +38,11 @@ var json_path: String = TELEMETRY_FILE_PATH
 var install_id_path: String = INSTALL_ID_PATH
 ## Playtester consent to contribute data to the Judge corpus. Defaults to false (zero PII either way).
 var consent_given: bool = false
+## Per-run recording switch, set by Main from the consent answer given when Play was pressed (and off
+## during the tutorial). While false nothing is written to disk: no session row, floor rows or ratings.
+## In-memory counters keep running because the game itself (calibration, CR0, PPO) reads them.
+## Defaults to true so tools and tests that use the logger directly are unchanged.
+var recording_enabled: bool = true
 var game_version: String = ""
 var mode: String = "adaptive"       # "adaptive" | "static" (static and BSP baselines)
 var policy_version: String = ""
@@ -242,6 +247,8 @@ func get_summary() -> Dictionary:
 ## Persists the session summary. SQLite: upserts the `sessions` row. JSON fallback: replaces this
 ## session's entry in the history file (legacy behaviour appended a duplicate snapshot per call).
 func save_to_file() -> void:
+	if not recording_enabled:
+		return
 	var b := _ensure_backend()
 	if b == null:
 		return
@@ -412,7 +419,7 @@ func record_floor(p_diff: Object, extras: Dictionary = {}) -> bool:
 			fnum, ", ".join(floor_override_reasons) if not floor_override_reasons.is_empty() else "extras"])
 
 	var persisted := false
-	var b := _ensure_backend()
+	var b: RefCounted = _ensure_backend() if recording_enabled else null
 	if b != null:
 		persisted = b.save_session(_session_row()) and b.save_floor(row, kills)
 		if not persisted:
@@ -435,6 +442,8 @@ func set_perceived_difficulty(p_floor_num: int, value: float) -> bool:
 	for h in floor_history:
 		if int(h.get("floor_num", -1)) == p_floor_num:
 			h["perceived_difficulty"] = value
+	if not recording_enabled:
+		return false
 	var b := _ensure_backend()
 	return b != null and b.set_perceived_difficulty(session_id, p_floor_num, value)
 

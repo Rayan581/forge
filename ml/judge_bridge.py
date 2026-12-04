@@ -1,4 +1,11 @@
-"""Use the trained Judge (LightGBM, ml_spike/judge) from inside the new simulator.
+"""Use the trained Judge from inside the new simulator.
+
+Two Judge formats are accepted (``JudgeScorer(path)`` picks by file):
+* ``*.json`` with ``model_type = ridge_linear_v1``: the shipped Judge since 2026-11-29, ridge
+  regression on the players' 1-5 ratings (ml_spike/judge/ridge_judge.py). Output is already on the
+  rating scale ((rating - 1) / 4); ``output_scale == "rating"``.
+* ``*.txt`` LightGBM booster (+ ``.json`` meta next to it): the earlier Judge, trained on measured
+  difficulty (or ratings); ``output_scale == "measured"`` unless its meta says target_mode=rating.
 
 ``JudgeScorer`` turns one floor's settings + the previous floor's outcome into the Judge's 18
 features (same order as ``ml_spike.judge.common.FEATURES``) and returns the predicted difficulty in
@@ -69,12 +76,22 @@ def context_features(prev: dict | None) -> np.ndarray:
 
 class JudgeScorer:
     def __init__(self, model_path: str | Path, meta_path: str | Path | None = None):
-        import lightgbm as lgb
-
         self.model_path = Path(model_path)
-        self.booster = lgb.Booster(model_file=str(self.model_path))
-        meta_path = Path(meta_path) if meta_path else self.model_path.with_suffix(".json")
-        self.meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
+        self.booster = None
+        self.linear = None
+        if self.model_path.suffix.lower() == ".json":
+            from ml_spike.judge.ridge_judge import RidgeJudge
+
+            self.meta = json.loads(self.model_path.read_text(encoding="utf-8"))
+            self.linear = RidgeJudge(self.meta)  # raises if the JSON is not a ridge export
+            self.kind = "ridge"
+        else:
+            import lightgbm as lgb
+
+            self.booster = lgb.Booster(model_file=str(self.model_path))
+            meta_path = Path(meta_path) if meta_path else self.model_path.with_suffix(".json")
+            self.meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
+            self.kind = "lightgbm"
         feats = self.meta.get("features", JUDGE_FEATURES)
         if list(feats) != JUDGE_FEATURES:
             raise ValueError(f"Judge feature order changed: {feats}")
@@ -97,6 +114,22 @@ class JudgeScorer:
         return lo, hi
 
     @property
+    def output_scale(self) -> str:
+        """"rating" when the output is already (rating - 1) / 4, else "measured"."""
+        if self.meta.get("output_scale"):
+            return str(self.meta["output_scale"])
+        return "rating" if self.meta.get("target_mode") == "rating" else "measured"
+
+    def realised_on_judge_scale(self, measured: float) -> float:
+        """The realised (measured) difficulty of a floor, put on the Judge's own scale, so the PPO
+        exploit check compares like with like. Identity for a measured-scale Judge; for a rating
+        Judge the linear map measured -> rating fitted on the rated floors (meta measured_to_rating)."""
+        m = self.meta.get("measured_to_rating")
+        if self.output_scale != "rating" or not m:
+            return float(measured)
+        return float(np.clip(m["a"] * measured + m["b"], 0.0, 1.0))
+
+    @property
     def test_mae(self) -> float:
         try:
             return float(self.meta["test_metrics"]["judge"]["mae"])
@@ -110,6 +143,8 @@ class JudgeScorer:
 
     def predict(self, X) -> np.ndarray:
         X = np.atleast_2d(np.asarray(X, dtype=np.float64))
+        if self.linear is not None:
+            return self.linear.predict(X)
         return np.clip(self.booster.predict(X), 0.0, 1.0)
 
     def ood_fraction(self, x) -> float:

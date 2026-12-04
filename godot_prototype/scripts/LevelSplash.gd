@@ -85,6 +85,26 @@ func dismiss_banner() -> void:
 	visible = false
 	is_dismissing = false
 
+## Run goal: announces the Final Boss floor (stays up until the player moves, like a floor banner).
+func show_final_boss_announcement(level_num: int, cleared_score: int) -> void:
+	if current_tween and current_tween.is_valid():
+		current_tween.kill()
+	is_dismissing = false
+	banner_shown_time_msec = Time.get_ticks_msec()
+	visible = true
+	container.modulate.a = 0.0
+	container.scale = Vector2(0.92, 0.92)
+	title_label.text = "Floor %d: The Final Boss" % level_num
+	title_label.modulate = Color(1.0, 0.35, 0.3) # Crimson
+	subtitle_label.text = "Difficulty goal reached (%d/100) · Final Fight" % cleared_score
+	subtitle_label.modulate = Color(1.0, 0.7, 0.5)
+	desc_label.text = "The Forge's champion waits in the exit chamber. Defeat it and step through the portal to complete the game."
+	challenge_label.text = "★ Win this fight to finish FORGE ★"
+	challenge_label.visible = true
+	current_tween = create_tween()
+	current_tween.parallel().tween_property(container, "modulate:a", 1.0, 0.35).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	current_tween.parallel().tween_property(container, "scale", Vector2(1.0, 1.0), 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
 func show_ppo_activation_banner() -> void:
 	if current_tween and current_tween.is_valid():
 		current_tween.kill()

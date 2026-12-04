@@ -1,8 +1,11 @@
 ## Player settings that persist across runs (user://forge_settings.cfg).
 ##
-## consent_decided: the consent screen has been answered once (it is not shown again).
-## consent_given:   the player agreed to contribute gameplay data to the FORGE study corpus.
-## rate_floors:     ask "How hard did that floor feel?" after each floor (only while consenting).
+## The consent screen is shown every time the player presses Play; the answer covers that run only.
+## consent_decided: the consent screen has been answered at least once.
+## consent_given:   the answer for the current (or last) run: record its gameplay data and ask the
+##                  post-floor difficulty rating. Declining records nothing and asks no rating.
+## (The old "rate_floors" menu option was removed: agreeing now always includes the rating, and the
+## rating card's "Don't ask again this run" checkbox is the per-run opt-out.)
 class_name GameSettings
 extends RefCounted
 
@@ -11,7 +14,6 @@ static var file_path: String = "user://forge_settings.cfg"
 
 var consent_decided: bool = false
 var consent_given: bool = false
-var rate_floors: bool = true
 
 ## Loads from file_path; missing file or keys keep the defaults above.
 func load_from_disk() -> GameSettings:
@@ -19,7 +21,6 @@ func load_from_disk() -> GameSettings:
 	if cfg.load(file_path) == OK:
 		consent_decided = bool(cfg.get_value("privacy", "consent_decided", false))
 		consent_given = bool(cfg.get_value("privacy", "consent_given", false))
-		rate_floors = bool(cfg.get_value("study", "rate_floors", true))
 	if not consent_decided:
 		consent_given = false # an unanswered prompt never counts as consent
 	return self
@@ -28,7 +29,6 @@ func save_to_disk() -> bool:
 	var cfg := ConfigFile.new()
 	cfg.set_value("privacy", "consent_decided", consent_decided)
 	cfg.set_value("privacy", "consent_given", consent_given)
-	cfg.set_value("study", "rate_floors", rate_floors)
 	return cfg.save(file_path) == OK
 
 func set_consent(given: bool) -> void:
@@ -36,9 +36,9 @@ func set_consent(given: bool) -> void:
 	consent_given = given
 	save_to_disk()
 
-## True when the post-floor difficulty rating should be shown.
+## True when the post-floor difficulty rating should be shown (the player agreed to record this run).
 func should_ask_rating() -> bool:
-	return consent_given and rate_floors
+	return consent_given
 
 static func remove_file() -> void:
 	var p := ProjectSettings.globalize_path(file_path)

@@ -4,6 +4,7 @@ extends CanvasLayer
 signal parameters_updated
 signal regenerate_room_requested
 signal auto_kill_toggled(enabled: bool)
+signal final_boss_requested # dev cheat: jump straight to the Final Boss floor
 
 var difficulty_manager: DifficultyManager
 var telemetry_logger: TelemetryLogger
@@ -52,6 +53,7 @@ var _current_floor: int = 1
 ## Experimental-condition toggles (created in code). At most one is on: FORGE = both off.
 var static_btn: CheckButton
 var bsp_btn: CheckButton
+var boss_btn: Button
 ## False in playtest builds (BuildInfo): the panel, its Tab shortcut and on-screen difficulty
 ## numbers are hidden so testers play exactly what the policy generated.
 var dev_tools: bool = true
@@ -84,6 +86,12 @@ func _ready() -> void:
 	btn_auto_kill.get_parent().add_child(bsp_btn)
 	btn_auto_kill.get_parent().move_child(bsp_btn, static_btn.get_index() + 1)
 	bsp_btn.toggled.connect(_on_bsp_baseline_toggled)
+	# Dev cheat: start the Final Boss floor now (dev builds only: the whole panel is hidden otherwise)
+	boss_btn = Button.new()
+	boss_btn.text = "Start Final Boss (dev cheat)"
+	btn_auto_kill.get_parent().add_child(boss_btn)
+	btn_auto_kill.get_parent().move_child(boss_btn, bsp_btn.get_index() + 1)
+	boss_btn.pressed.connect(func(): emit_signal("final_boss_requested"))
 	
 	slider_hp.value_changed.connect(_on_slider_changed)
 	slider_dmg.value_changed.connect(_on_slider_changed)
@@ -252,10 +260,15 @@ func update_labels() -> void:
 func update_report_ui() -> void:
 	if not difficulty_manager:
 		return
-	var report = difficulty_manager.calculate_difficulty_score()
-	score_label.text = "Difficulty: " + str(report.score) + "/100"
-	tier_label.text = report.label
-	hud_diff_label.text = "Challenge: " + report.label + " (" + str(report.score) + "/100)"
+	# The Judge (ridge on player ratings): predicted stars + what pushes them up or down.
+	# Without res://ai/judge_ridge.json it falls back to the old formula (source "formula").
+	var report = difficulty_manager.judge_report()
+	var src_txt: String = "Judge" if report.source == "ridge" else "Formula"
+	score_label.text = "%s: %.1f / 5 (formula %d/100)" % [src_txt, report.stars, report.formula_score]
+	tier_label.text = report.label + (" · outside data range" if report.ood > 0.0 else "")
+	# both numbers: the Judge's predicted rating (stars) and the game's own 0-100 score (drives the rules,
+	# the enemy count and the Final Boss goal), so the two are never confused
+	hud_diff_label.text = "Challenge: %s (%.1f/5 · score %d/100)" % [report.label, report.stars, report.formula_score]
 	
 	for child in drivers_container.get_children():
 		child.queue_free()
@@ -264,7 +277,10 @@ func update_report_ui() -> void:
 	for i in range(top_count):
 		var d = report.drivers[i]
 		var lbl = Label.new()
-		lbl.text = str(i + 1) + ". " + d.name + " (" + str(d.pct) + "%)"
+		if d.has("stars"):
+			lbl.text = "%d. %s (%+.2f★)" % [i + 1, d.name, d.stars]
+		else:
+			lbl.text = str(i + 1) + ". " + d.name + " (" + str(d.pct) + "%)"
 		if font_inter:
 			lbl.add_theme_font_override("font", font_inter)
 		lbl.add_theme_font_size_override("font_size", 12)

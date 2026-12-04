@@ -1,0 +1,14 @@
+{
+	"godot_version": "4.7.2-stable (official)",
+	"invalid_outputs": 1000,
+	"limit_us": 1000.0,
+	"max_us": 976.0,
+	"mean_us": 257.912,
+	"median_us": 237.0,
+	"min_us": 203.0,
+	"p95_us": 355.0,
+	"p99_us": 515.0,
+	"runs": 1000,
+	"unit": "microseconds",
+	"warmup": 200
+}

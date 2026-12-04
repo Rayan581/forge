@@ -1,5 +1,6 @@
 # tests/test_playtest_flow.gd
-# Playtest-study plumbing: persisted consent, post-floor difficulty rating (and its per-run
+# Playtest-study plumbing: per-run consent (asked on every Play; declining records nothing), the
+# tutorial floor (never recorded or rated), post-floor difficulty rating (and its per-run
 # "Don't ask again" checkbox), developer-override flag,
 # same-floor regeneration keeping telemetry consistent, playtest build hiding developer tools, and
 # game_version being set. Runs Main.tscn end to end with the JSON backend on scratch files, so it
@@ -15,7 +16,7 @@ var checks := 0
 ## A GDScript runtime error aborts the current function but not the caller, so each step counts
 ## itself as finished; a missing count fails the test instead of reporting a false PASS.
 var steps_finished := 0
-const STEPS := 6
+const STEPS := 7
 const TAG := "test_pt"
 
 func _initialize() -> void:
@@ -48,6 +49,7 @@ func _run() -> void:
 	await _test_main_flow(false)
 	await _test_pause_menu()
 	await _test_dont_ask_again()
+	await _test_play_consent_and_tutorial()
 	BuildInfo.force_playtest = -1
 	_cleanup()
 	_eq("all steps ran to the end", steps_finished, STEPS)
@@ -66,16 +68,14 @@ func _test_settings() -> void:
 	var s := GameSettings.new().load_from_disk()
 	_eq("fresh settings: undecided", s.consent_decided, false)
 	_eq("fresh settings: no consent", s.consent_given, false)
-	_eq("fresh settings: rating on by default", s.rate_floors, true)
 	_eq("no rating prompt without consent", s.should_ask_rating(), false)
 	s.set_consent(true)
 	var s2 := GameSettings.new().load_from_disk()
 	_eq("consent persisted", s2.consent_given, true)
 	_eq("decided persisted", s2.consent_decided, true)
 	_eq("rating prompt with consent", s2.should_ask_rating(), true)
-	s2.rate_floors = false
-	s2.save_to_disk()
-	_eq("rating opt-out persisted", GameSettings.new().load_from_disk().should_ask_rating(), false)
+	s2.set_consent(false)
+	_eq("declined: no rating prompt", GameSettings.new().load_from_disk().should_ask_rating(), false)
 	# A file that says consent_given but was never decided must not count as consent.
 	var cfg := ConfigFile.new()
 	cfg.set_value("privacy", "consent_given", true)
@@ -121,7 +121,8 @@ func _test_logger_override_and_restart() -> void:
 	steps_finished += 1
 
 ## End-to-end through Main.tscn (playtest build). consent=true: rating prompt pauses the game and its
-## answer lands on the floor row. consent=false: no prompt, the next floor starts straight away.
+## answer lands on the floor row. consent=false: no prompt, the next floor starts straight away and
+## nothing is written (no session row, no floor rows).
 func _test_main_flow(consent: bool) -> void:
 	var tag := "consent" if consent else "noconsent"
 	_cleanup()
@@ -139,7 +140,8 @@ func _test_main_flow(consent: bool) -> void:
 	tl.install_id_path = "user://%s_install.txt" % TAG
 	await _frames(3)
 	_eq("[%s] logger consent from settings" % tag, tl.consent_given, consent)
-	_eq("[%s] no consent screen once decided" % tag, main.consent_screen == null, true)
+	_eq("[%s] no consent screen at launch" % tag, main.consent_screen == null, true)
+	_eq("[%s] recording follows consent" % tag, tl.recording_enabled, consent)
 
 	main.main_menu.visible = false
 	main._on_start_run_requested()
@@ -175,15 +177,20 @@ func _test_main_flow(consent: bool) -> void:
 	_eq("[%s] advanced to floor 2" % tag, main.current_dungeon_level, 2)
 
 	var rows: Array = tl.load_floors(tl.session_id)
-	_eq("[%s] one floor row" % tag, rows.size(), 1)
-	if rows.size() == 1:
-		var r: Dictionary = rows[0]
-		_eq("[%s] perceived difficulty" % tag, r.get("perceived_difficulty", null), 4.0 if consent else null)
-		_eq("[%s] manual_override" % tag, int(r.get("manual_override", -1)), 1 if consent else 0)
-		_eq("[%s] floor damage == session damage" % tag, float(r["damage_dealt"]), tl.damage_dealt)
 	var sess: Dictionary = tl._ensure_backend().get_session(tl.session_id)
-	_eq("[%s] session consent" % tag, int(sess.get("consent", -1)), 1 if consent else 0)
-	_ok("[%s] session game_version is the playtest build" % tag, str(sess.get("game_version", "")).ends_with("-playtest"))
+	if consent:
+		_eq("[%s] one floor row" % tag, rows.size(), 1)
+		if rows.size() == 1:
+			var r: Dictionary = rows[0]
+			_eq("[%s] perceived difficulty" % tag, r.get("perceived_difficulty", null), 4.0)
+			_eq("[%s] manual_override" % tag, int(r.get("manual_override", -1)), 1)
+			_eq("[%s] floor damage == session damage" % tag, float(r["damage_dealt"]), tl.damage_dealt)
+		_eq("[%s] session consent" % tag, int(sess.get("consent", -1)), 1)
+		_ok("[%s] session game_version is the playtest build" % tag, str(sess.get("game_version", "")).ends_with("-playtest"))
+	else:
+		_eq("[%s] declined: no floor rows" % tag, rows.size(), 0)
+		_eq("[%s] declined: no session row" % tag, sess.is_empty(), true)
+		_eq("[%s] declined: floor still played (in memory)" % tag, tl.get_floor_history().size(), 1)
 
 	tl.close()
 	main.queue_free()
@@ -317,6 +324,105 @@ func _test_dont_ask_again() -> void:
 	_eq("[dontask] new run: prompt shown again", main.floor_rating.is_open, true)
 	main.floor_rating.choose(0)
 	await _frames(4)
+
+	tl.close()
+	main.queue_free()
+	await _frames(2)
+	paused = false
+	steps_finished += 1
+
+## Enter the Dungeon -> consent screen every time -> tutorial floor -> Floor 1.
+## Run 1 agrees: the tutorial writes nothing and asks no rating; Floor 1 is recorded and rated.
+## Run 2 declines: the tutorial is skipped through the skip portal; Floor 1 is played but nothing is
+## written and no rating is asked.
+func _test_play_consent_and_tutorial() -> void:
+	_cleanup()
+	BuildInfo.force_playtest = 1
+	GameSettings.remove_file()
+	var main = load("res://scenes/Main.tscn").instantiate()
+	root.add_child(main)
+	await process_frame
+	var tl = main.telemetry_logger
+	tl.backend_preference = "json"
+	tl.json_path = "user://%s_tel.json" % TAG
+	tl.db_path = "user://%s_tel.db" % TAG
+	tl.install_id_path = "user://%s_install.txt" % TAG
+	await _frames(3)
+	_eq("[play] no consent screen at launch", main.consent_screen == null, true)
+
+	# --- Run 1: agree ---
+	main.main_menu.visible = false
+	main._on_play_pressed()
+	await _frames(2)
+	_ok("[play] consent screen on Play", main.consent_screen != null)
+	_eq("[play] run not started before answering", main.game_started, false)
+	main.consent_screen._decide(true)
+	await _frames(6)
+	_eq("[play] tutorial running", main.in_tutorial, true)
+	_eq("[play] tutorial is level 0", main.current_dungeon_level, 0)
+	_eq("[play] tutorial rooms", main.active_rooms.size(), TutorialLevel.ROOM_COUNT)
+	_eq("[play] recording off in tutorial", tl.recording_enabled, false)
+	_eq("[play] HUD says Tutorial", main.defense_overlay.room_label.text, "Tutorial")
+	var start_room: Room = main.active_rooms[Vector2i(0, 0)]
+	var paint: Node = start_room.get_node_or_null("FloorPaint")
+	_ok("[play] floor hints painted in the room", paint != null)
+	if paint != null:
+		_ok("[play] hints drawn under the entities", paint.get_index() < start_room.entities_container.get_index())
+		_ok("[play] hints are world nodes, not UI", paint is Node2D and not (paint is CanvasLayer))
+		_ok("[play] carvings loaded", paint.get_child_count() >= 3 and paint.get_child(0) is Sprite2D and paint.get_child(0).texture != null)
+	var foes := 0
+	for pos in main.active_rooms.keys():
+		for c in main.active_rooms[pos].entities_container.get_children():
+			if c is Enemy:
+				foes += 1
+	_ok("[play] tutorial has planned foes", foes >= 4)
+	_eq("[play] tutorial exit closed while foes live", main.active_rooms[Vector2i(3, 0)].is_portal_open(), false)
+	var tutorial_session: String = tl.session_id
+	tl.record_damage_taken(30.0)
+	main._on_dungeon_escaped() # tutorial portal
+	await _frames(6)
+	_eq("[play] no rating after tutorial", main.floor_rating.is_open, false)
+	_eq("[play] floor 1 after tutorial", main.current_dungeon_level, 1)
+	_eq("[play] tutorial finished", main.in_tutorial, false)
+	_eq("[play] recording on for floor 1", tl.recording_enabled, true)
+	_ok("[play] fresh session after tutorial", tl.session_id != tutorial_session)
+	_eq("[play] tutorial damage not carried over", tl.damage_taken, 0.0)
+	_eq("[play] tutorial session never written", tl._ensure_backend().get_session(tutorial_session).is_empty(), true)
+	_eq("[play] no floor recorded for tutorial", tl.get_floor_history().size(), 0)
+	main._on_dungeon_escaped() # floor 1 portal
+	await _frames(2)
+	_eq("[play] rating prompt on floor 1", main.floor_rating.is_open, true)
+	main.floor_rating.choose(2)
+	await _frames(6)
+	var rows: Array = tl.load_floors(tl.session_id)
+	_eq("[play] floor 1 recorded", rows.size(), 1)
+	if rows.size() == 1:
+		_eq("[play] floor 1 is floor_num 1", int(rows[0]["floor_num"]), 1)
+		_eq("[play] floor 1 rating stored", rows[0].get("perceived_difficulty", null), 2.0)
+
+	# --- Run 2: decline, skip the tutorial ---
+	tl.elapsed_seconds = maxf(tl.elapsed_seconds, 1.0)
+	main._return_to_main_menu()
+	await _frames(3)
+	main.main_menu.visible = false
+	main._on_play_pressed()
+	await _frames(2)
+	_ok("[play] consent asked again on the next Play", main.consent_screen != null)
+	main.consent_screen._decide(false)
+	await _frames(6)
+	_eq("[play] run 2 starts in tutorial", main.in_tutorial, true)
+	main.tutorial.skip_requested.emit() # walked into the skip portal
+	await _frames(6)
+	_eq("[play] skip portal -> floor 1", main.current_dungeon_level, 1)
+	_eq("[play] declined: recording off", tl.recording_enabled, false)
+	_eq("[play] declined: rating not wanted", main.settings.should_ask_rating(), false)
+	main._on_dungeon_escaped()
+	await _frames(2)
+	_eq("[play] declined: no rating prompt", main.floor_rating.is_open, false)
+	await _frames(6)
+	_eq("[play] declined: advanced to floor 2", main.current_dungeon_level, 2)
+	_eq("[play] declined: nothing written", tl._ensure_backend().get_session(tl.session_id).is_empty(), true)
+	_eq("[play] declined: no floor rows", tl.load_floors(tl.session_id).size(), 0)
 
 	tl.close()
 	main.queue_free()

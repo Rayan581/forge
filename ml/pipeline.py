@@ -8,7 +8,7 @@ Stages, in order (``all`` runs 1-7; add ``smoke-data`` first when you have no re
 
     smoke-data   0  write a SYNTHETIC telemetry CSV (v_corpus format) for a dry run
     player       1  MLP1 player model on the telemetry                  -> 1_player_model/
-    judge        2  Judge (LightGBM) + TreeSHAP, held-out players, vs the old formula -> 2_judge/
+    judge        2  Judge (ridge on ratings, or LightGBM + TreeSHAP), vs the old formula -> 2_judge/
     sim          3  build the new simulator (MLP1 + Judge), sanity checks -> 3_sim/
     ppo          4  retrain PPO on it, pick best seed, exploit check     -> 4_ppo/
     policy-shap  5  SHAP of the retrained policy (vs the old policy)     -> 5_policy_shap/
@@ -129,6 +129,16 @@ def count_players(path: Path | None, consented_only: bool) -> int:
     return 0 if df.empty else int(df[C.group_column(df)].nunique())
 
 
+def count_rated(path: Path | None, consented_only: bool) -> tuple[int, int]:
+    """(rated floors, players with a rated floor) in real telemetry; (0, 0) when synthetic/absent."""
+    if path is None or telemetry_is_synthetic(path):
+        return 0, 0
+    from ml_spike.judge import common as C
+
+    df, _counts = C.prepare(C.read_corpus(path, consented_only), "rating")
+    return (0, 0) if df.empty else (int(len(df)), int(df[C.group_column(df)].nunique()))
+
+
 # ------------------------------------------------------------------------------------------------
 # stages
 # ------------------------------------------------------------------------------------------------
@@ -199,14 +209,23 @@ def stage_judge(cfg, man: Manifest, out: Path):
     n_real = count_players(tel, consented)
     mode = jc["train_on"]
     if mode == "auto":
-        mode = "real" if n_real >= int(jc["min_real_players"]) else "synthetic"
-        print(
-            f"[judge] telemetry has {n_real} player(s); min {jc['min_real_players']} -> train on {mode}"
-        )
+        n_rated, n_rated_players = count_rated(tel, consented)
+        if n_rated >= int(jc["min_rated_floors"]) and n_rated_players >= int(jc["min_rated_players"]):
+            mode = "ridge"
+            print(f"[judge] telemetry has {n_rated} rated floors from {n_rated_players} players "
+                  f"-> ridge on ratings (the shipped Judge)")  # fmt: skip
+        else:
+            mode = "real" if n_real >= int(jc["min_real_players"]) else "synthetic"
+            print(f"[judge] telemetry has {n_real} player(s), {n_rated} rated floors; "
+                  f"min {jc['min_real_players']} players -> train on {mode}")  # fmt: skip
+    if mode == "ridge":
+        return stage_judge_ridge(cfg, out, tel, consented)
     if mode == "real" and n_real < int(jc["min_real_players"]):
         raise SystemExit(f"judge.train_on=real but the telemetry has only {n_real} player(s)")
     if mode not in ("real", "synthetic", "mixed", "mlp1_synth"):
-        raise SystemExit(f"unknown judge.train_on={mode!r} (auto, real, synthetic, mixed, mlp1_synth)")
+        raise SystemExit(
+            f"unknown judge.train_on={mode!r} (auto, ridge, real, synthetic, mixed, mlp1_synth)"
+        )
     mlp1_info = None
     syn_path = out / "synthetic_corpus.csv"
     if mode in ("synthetic", "mixed"):
@@ -285,6 +304,39 @@ def stage_judge(cfg, man: Manifest, out: Path):
     return res
 
 
+def stage_judge_ridge(cfg, out: Path, tel: Path | None, consented: bool):
+    """Judge = ridge regression on ALL rated floors (ml_spike/judge/ridge_judge.py). The exported
+    JSON is the model file; its leave-one-player-out MAE is the exploit-check reference."""
+    from ml_spike.judge import ridge_judge as RJ
+
+    if tel is None or telemetry_is_synthetic(tel):
+        raise SystemExit("judge.train_on=ridge needs real telemetry with 1-5 ratings (data.telemetry)")
+    bench_cfg = {"data": {"sources": [str(tel)], "consented_only": consented,
+                          "exclude_phases": [], "reserved_players": []},
+                 "_config_path": "ml/config.py (pipeline)"}  # fmt: skip
+    res = RJ.train(bench_cfg)
+    model = out / "judge_ridge.json"
+    paths = RJ.save(res, model, godot_copy=None)  # the game copy is written by ridge_judge's CLI
+    tm = res["meta"]["test_metrics"]
+    print(f"[judge] ridge on {tm['rows']} rated floors / {tm['players']} players: LOPO MAE "
+          f"{tm['ridge']['mae']:.4f} vs calibrated old formula {tm['old_formula_cal']['mae']:.4f} "
+          f"(ridge better for {tm['players_where_ridge_better']}/{tm['players']} players)")  # fmt: skip
+    top = sorted(res["meta"]["mean_abs_contribution"].items(), key=lambda kv: -kv[1])[:5]
+    return {
+        "model": _rel(model), "meta": _rel(model), "kind": "ridge", "output_scale": "rating",
+        "figures": _rel(paths["figure"]) if "figure" in paths else None,
+        "weights": _rel(paths["weights_md"]), "train_on": "ridge", "corpus": _rel(tel),
+        "data_source": "real", "test_mae": tm["ridge"]["mae"], "proxy_mae": tm["old_formula_cal"]["mae"],
+        "shap_top": top,
+    }  # fmt: skip
+
+
+def _judge_outputs_ratings(judge_path: Path) -> bool:
+    from .judge_bridge import JudgeScorer
+
+    return JudgeScorer(judge_path).output_scale == "rating" and judge_path.suffix.lower() == ".json"
+
+
 def _old_policy(cfg):
     p = resolve(cfg["baselines"]["old_policy"])
     return p if p and p.exists() else None
@@ -297,7 +349,18 @@ def stage_sim(cfg, man: Manifest, out: Path):
     pm, jd = _abs(man.get("player")["model"]), _abs(man.get("judge")["model"])
     out.mkdir(parents=True, exist_ok=True)
     rating_map = None
-    if cfg["sim"].get("judge_scale", "measured") == "rating":
+    if _judge_outputs_ratings(jd):
+        # the ridge Judge already predicts (rating - 1) / 4: no Judge -> rating map to fit
+        if cfg["sim"].get("judge_scale", "measured") != "rating":
+            print(f"[sim] the Judge outputs ratings -> judge_scale 'rating', judge_target "
+                  f"{cfg['sim']['judge_target_rating']:.3f} (sim.judge_target_rating)")  # fmt: skip
+            cfg["sim"].update(judge_scale="rating", judge_target=cfg["sim"]["judge_target_rating"])
+        rating_map = dict(a=1.0, b=0.0, n=0, mae=None, spearman=None,
+                          note="identity: the ridge Judge is trained on the ratings themselves")  # fmt: skip
+        cfg["sim"].update(judge_rating_a=1.0, judge_rating_b=0.0)
+        print(f"[sim] ridge Judge on the rating scale; target {cfg['sim']['judge_target']:.3f} = "
+              f"{1 + 4 * cfg['sim']['judge_target']:.2f} stars")  # fmt: skip
+    elif cfg["sim"].get("judge_scale", "measured") == "rating":
         consented = bool(cfg["data"]["consented_only"])
         rating_map = fit_rating_map(jd, telemetry_path(cfg, man), consented)
         cfg["sim"].update(judge_rating_a=rating_map["a"], judge_rating_b=rating_map["b"])
@@ -326,6 +389,7 @@ def stage_sim(cfg, man: Manifest, out: Path):
            "player_model": _rel(pm), "judge": _rel(jd), "checks_failed": bad}  # fmt: skip
     if rating_map is not None:
         res["rating_map"] = rating_map
+        res["sim_overrides"] = {k: cfg["sim"][k] for k in ("judge_scale", "judge_target")}
     return res
 
 
@@ -358,6 +422,8 @@ def _sim_cfg_from_manifest(cfg, man: Manifest):
     if man.has("sim") and "rating_map" in man.get("sim"):
         m = man.get("sim")["rating_map"]
         cfg["sim"].update(judge_rating_a=m["a"], judge_rating_b=m["b"])
+    if man.has("sim") and "sim_overrides" in man.get("sim"):
+        cfg["sim"].update(man.get("sim")["sim_overrides"])
 
 
 def stage_ppo(cfg, man: Manifest, out: Path):

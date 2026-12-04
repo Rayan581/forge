@@ -1,12 +1,14 @@
-## First-launch consent prompt for the FORGE playtest study.
+## Per-run consent prompt for the FORGE playtest study, shown every time the player presses Play.
 ## Both answers have equal visual weight on purpose (no nudging). Emits `decided(true/false)`;
-## the caller stores it in GameSettings. Changeable later in Main Menu -> Data & Privacy.
+## Main stores it in GameSettings and applies it to this run only: yes = record telemetry and ask the
+## post-floor difficulty rating, no = record nothing and skip the rating.
 class_name ConsentScreen
 extends CanvasLayer
 
 signal decided(consent: bool)
 
 var _root: Control
+var _done: bool = false
 
 func _init() -> void:
 	layer = 30
@@ -30,11 +32,12 @@ func _build() -> void:
 	var col := ForgeUI.vbox(12)
 	card.add_child(col)
 
-	col.add_child(ForgeUI.overline("Before you play"))
-	col.add_child(ForgeUI.label("Help us study adaptive difficulty", 30, ForgeUI.TEXT, true))
+	col.add_child(ForgeUI.overline("Before this run"))
+	col.add_child(ForgeUI.label("Record this play session?", 30, ForgeUI.TEXT, true))
 	col.add_child(ForgeUI.paragraph(
-		"FORGE is a Final Year Project at FAST-NUCES Islamabad. With your permission, the anonymous " +
-		"gameplay statistics from this computer can be used to train and evaluate the system.",
+		"FORGE is a Final Year Project at FAST-NUCES Islamabad. If you agree, the anonymous gameplay " +
+		"statistics of this run are saved to train and evaluate the system, and after each floor you " +
+		"are asked how hard it felt. If you don't, nothing from this run is saved and you are not asked.",
 		15, 600))
 	col.add_child(ForgeUI.spacer(6))
 
@@ -53,15 +56,15 @@ func _build() -> void:
 	col.add_child(ForgeUI.spacer(4))
 	col.add_child(ForgeUI.paragraph(
 		"Data stays in the game's folder on this PC until it is handed to the FORGE team. " +
-		"A random ID groups your sessions. You can change your answer any time in Data & Privacy.",
+		"A random ID groups sessions. This question is asked again every time you press Play.",
 		13, 600, ForgeUI.DIM))
 	col.add_child(ForgeUI.spacer(10))
 
 	var row := ForgeUI.hbox(14)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	col.add_child(row)
-	var no := ForgeUI.button("Don't share", false, Vector2(240, 50))
-	var yes := ForgeUI.button("Share my gameplay data", false, Vector2(300, 50))
+	var no := ForgeUI.button("Don't record", false, Vector2(240, 50))
+	var yes := ForgeUI.button("Record this session", false, Vector2(300, 50))
 	row.add_child(no)
 	row.add_child(yes)
 	no.pressed.connect(func(): _decide(false))
@@ -82,6 +85,9 @@ func _list(title: String, accent: Color, items: Array) -> VBoxContainer:
 	return v
 
 func _decide(consent: bool) -> void:
+	if _done:
+		return # both buttons clicked in quick succession: the first answer counts
+	_done = true
 	decided.emit(consent)
 	var tw := create_tween()
 	tw.tween_property(_root, "modulate:a", 0.0, 0.2)

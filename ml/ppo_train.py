@@ -91,7 +91,7 @@ def random_policy(seed=0):
     return lambda obs: rng.uniform(-1, 1, sim.ACT_DIM)
 
 
-def _old_sim_pace(policy, n, seed0=61_000):
+def _old_sim_pace(policy, n, seed0=61_000, per_room_norm=None):
     """Mean pacing error / deaths of a policy in the OLD physics simulator (sim-v3)."""
     pace, deaths = [], []
     for i in range(n):
@@ -99,6 +99,9 @@ def _old_sim_pace(policy, n, seed0=61_000):
         obs, _ = env.reset(seed=seed0 + i)
         done = False
         while not done:
+            if per_room_norm:  # the policy reads time per room
+                obs = np.array(obs, dtype=np.float32)
+                obs[0] = min(env.last_time / max(1.0, env.params["room_count"]) / per_room_norm, 1.0)
             obs, _r, done, _, info = env.step(policy(obs))
             pace.append(info["pace_err"])
             deaths.append(info["deaths"])
@@ -130,7 +133,9 @@ def exploit_check(env, policy, judge_mae: float, cfg_ppo: dict, old_policy=None,
     flat_rnd = [r for ep in rnd_eps for r in ep]
 
     def gap(rows):
-        return float(np.mean([abs(r["judge"] - r["measured"]) for r in rows]))
+        # "realised" = measured difficulty on the Judge's scale (equal to "measured" for a
+        # measured-scale Judge; mapped onto the rating scale for the ridge Judge)
+        return float(np.mean([abs(r["judge"] - r.get("realised", r["measured"])) for r in rows]))
 
     acts = np.array([np.append(sim.to_action(r["params"]), 2 * r["c"] - 1) for r in flat_new])
     res = {
@@ -138,7 +143,7 @@ def exploit_check(env, policy, judge_mae: float, cfg_ppo: dict, old_policy=None,
         "judge_test_mae": judge_mae,
         "judge_gap": gap(flat_new),
         "judge_gap_random_actions": gap(flat_rnd),
-        "judge_bias": float(np.mean([r["measured"] - r["judge"] for r in flat_new])),
+        "judge_bias": float(np.mean([r.get("realised", r["measured"]) - r["judge"] for r in flat_new])),
         "ood_rate": float(np.mean([r["ood"] for r in flat_new])),
         "saturation": float(np.mean(np.abs(acts) >= 0.98)),
         "mlp1_spread_policy": _mlp1_spread(env, flat_new),
@@ -146,9 +151,15 @@ def exploit_check(env, policy, judge_mae: float, cfg_ppo: dict, old_policy=None,
         "new_sim": S.summarize(new_eps),
     }
     n_old = max(5, n // 3)
-    res["old_sim_new_policy"] = dict(zip(["pace_err", "deaths"], _old_sim_pace(policy, n_old)))
+    scfg = getattr(env, "cfg", {})
+    prn = scfg.get("time_per_room_norm") if scfg.get("obs_time_mode") == "per_room" else None
+    res["old_sim_new_policy"] = dict(
+        zip(["pace_err", "deaths"], _old_sim_pace(policy, n_old, per_room_norm=prn))
+    )
     if old_policy is not None:
-        old_eps = [S.run_episode(env, old_policy, s) for s in seeds]
+        # the old (shipped) policy reads total floor time
+        old_in_env = (lambda o: old_policy(S.legacy_obs(o, prn))) if prn else old_policy
+        old_eps = [S.run_episode(env, old_in_env, s) for s in seeds]
         res["judge_gap_old_policy"] = gap([r for ep in old_eps for r in ep])
         res["old_sim_old_policy"] = dict(
             zip(["pace_err", "deaths"], _old_sim_pace(old_policy, n_old))
@@ -186,7 +197,9 @@ def run_stage(
         path, log = train_one(factory, int(seed), pc["total_timesteps"], int(pc["n_envs"]), out_dir,
                               hyper, pc.get("init_from"), pc.get("vec_env", "dummy"))  # fmt: skip
         runs[int(seed)] = dict(model=str(path), progress=str(log))
-    env = factory()
+    env = S.make_env_factory(
+        player_model_path, judge_path, {**cfg["sim"], "explore_outcome_p": 0.0}
+    )()
     scores = {}
     for seed, r in runs.items():
         model = PPO.load(r["model"], device="cpu")
@@ -197,7 +210,9 @@ def run_stage(
     best_zip = out_dir / "ppo_best.zip"
     best_model.save(str(best_zip))
     policy_json = export_json(best_model, out_dir / "policy_weights.json",
-                              dict(best_seed=best, data_source=_data_source(player_model_path)))  # fmt: skip
+                              dict(best_seed=best, data_source=_data_source(player_model_path),
+                                   obs_time_mode=cfg["sim"].get("obs_time_mode", "total"),
+                                   time_per_room_norm=cfg["sim"].get("time_per_room_norm")))  # fmt: skip
     policy = S.json_policy_fn(policy_json)  # evaluate exactly what the game would run
     old = (
         S.json_policy_fn(old_policy_path)

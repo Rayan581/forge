@@ -36,3 +36,15 @@ Pursuant to FAST School of Computing standards and Section 4.5 of the FORGE Prop
 - **Empirical Evidence:** Sensitivity inspection revealed the agent collapsed room counts to $N=4$. The reward function was revised to evaluate per-room clearance rate ($t_{\text{room}} = T / N_{\text{rooms}}$) and penalize room count mismatches against target skill bands.
 - **Impact on Evaluation Metrics:** Successfully eliminated the exploit; stabilized room generation within appropriate ranges ($[4, 12]$ rooms).
 - **Disposition:** Approved by team and documented in Proposal §5.5.2, §5.7.1.
+
+---
+
+### Change CR-04: Judge replaced by ridge regression on player ratings
+- **Date:** 29 November 2026
+- **Nature of Change:** Model replacement (Judge / difficulty predictor)
+- **Subsystem:** Judge (`ml_spike/judge/ridge_judge.py`, `ml/judge_bridge.py`, `godot_prototype/scripts/JudgeModel.gd`, `DifficultyManager.judge_report()`)
+- **Technical Rationale:** The Judge benchmark (150 rated floors, 6 players, leave-one-player-out) ranked ridge (MAE 0.112) and ordinal regression (0.111) above the calibrated hand formula (0.120) and the LightGBM Judge settings (0.150). Ridge was chosen over ordinal because it is a single weighted sum that is easy to export, explain and report.
+- **Empirical Evidence:** `ml/runs/judge_benchmark/summary.md`; final model trained on all 150 rated floors (`ml_spike/judge/judge_ridge.json`, weights in `judge_ridge_weights.md`).
+- **Impact on Evaluation Metrics:** Small. 0.03 stars better than the calibrated formula, 4 of 6 players better, 95 % intervals overlap; based on 6 players only. The hand formula is kept as the fallback and for game rules.
+- **Disposition:** Proposed; to be confirmed after more playtests.
+

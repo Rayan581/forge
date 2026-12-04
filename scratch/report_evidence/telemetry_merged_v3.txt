@@ -1,0 +1,19 @@
+﻿===== ml\runs\tel1201_data\forge_merged_v3.db 
+players (distinct install_id): 7
+sessions: 32
+sessions by mode: [('adaptive', 20), ('static', 7), ('unknown', 5)]
+session started_at range: (1791738216, 1796017014)
+floors: 179
+floors by phase: [('adaptive', 75), ('calibration', 58), ('static', 46)]
+floors by generator: [('bsp', 18), ('forge', 161)]
+rated floors (perceived_difficulty not null): 175
+adaptive floors (floor_num>=6): 96
+rated adaptive floors (floor_num>=6): 95
+floors per player: [('03bcd4d9328e2059042c5af946c03480', 44), ('1a7845c1bb85bdd4b2cc28810252b905', 58), ('5f9cfa010d8795d7dc3ac1790ab349a7', 7), ('7d28f7808e1506a91ed04a434e7cfdb7', 24), ('c579eff0eba00f49f9f10b0124a6f07c', 20), ('pc1127_pilot2_run', 26)]
+frame_avg_ms: n=179 mean=9.16 p95=16.70 max=16.84
+frame_p95_ms: n=179 mean=9.16 p95=16.67 max=16.67
+frame_max_ms: n=179 mean=24.35 p95=51.89 max=144.52
+completion_time: n=179 mean=68.67 p95=178.80 max=1547.71
+deaths: n=179 mean=0.32 p95=2.00 max=6.00
+total deaths over floors: 57
+

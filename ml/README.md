@@ -72,6 +72,35 @@ floor as the held-out check (all real players are then unseen). MLP1 falls back 
 when there is one player (it prints a warning). Today's real data (29 floors, one player) therefore gives
 a **synthetic-trained Judge validated on 29 real floors**; that is labelled in every output.
 
+### The shipped Judge: ridge on the players' ratings (`judge.train_on = "ridge"`, 2026-11-29)
+
+The Judge benchmark (`ml/runs/judge_benchmark/summary.md`, 150 rated floors, 6 players,
+leave-one-player-out) put ridge and ordinal regression first (MAE 0.112 / 0.111), ahead of the
+calibrated old formula (0.120) and the LightGBM Judge settings (0.150). Ridge is shipped: one
+weighted sum, exported to JSON and recomputed in GDScript, with exact per-feature contributions
+(linear SHAP = weight x standardised value).
+
+```powershell
+python -m ml_spike.judge.ridge_judge          # trains on all rated floors in the benchmark config's data
+                                              # -> ml_spike/judge/judge_ridge.json (+ _weights.md/.csv, _contributions.png)
+                                              # -> godot_prototype/ai/judge_ridge.json (what the game loads)
+python -m ml.pipeline all --config ml/configs/ridge_judge.json   # PPO retrain with the ridge Judge in the reward
+```
+
+`judge.train_on = "auto"` now picks ridge when the real telemetry has >= `judge.min_rated_floors`
+(100) rated floors from >= `judge.min_rated_players` (3) players. The ridge output is already on the
+rating scale, so stage `sim` uses an identity rating map (and `sim.judge_target_rating`, 3.5 stars,
+if the config still says `judge_scale = "measured"`). The exploit check compares the Judge with the
+realised difficulty mapped onto the rating scale (`measured_to_rating` in the export).
+
+**Honest margin:** ridge beats the calibrated old formula by 0.008 on the 0-1 scale (0.03 stars),
+for 4 of 6 players, with overlapping 95 % intervals, and the old formula ranks floors about as well
+(Spearman 0.78 vs 0.77). Several weights are not causal (hazard density is negative because it moves
+with enemy damage; the archetype shares partly encode which calibration floor it is). Retrain when
+more players are recorded. The old formula stays as the fallback (`fallback_formula` in the export,
+`FORMULA_FALLBACK_A/B` in `DifficultyManager.gd`) and still drives the game rules (count scale,
+champion, calibration labels) and the Judge's own `prev_difficulty_score` input.
+
 ### Judge corpus from the recorded players (`judge.train_on = "mlp1_synth"`)
 
 Instead of the hand-written sim-v3 physics, the Judge's corpus can be **simulated by MLP1 trained on

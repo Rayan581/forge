@@ -1,0 +1,50 @@
+{
+  "_readme": "Judge model benchmark config. Normally you only edit data.sources (one line). See ml_spike/judge/benchmark/README.md.",
+
+  "data": {
+    "sources": ["ml/runs/tel1127_data/forge_merged_v2.db"],
+    "_sources_help": "Telemetry .db files (game or synced, v_corpus view) and/or exported CSVs. Globs allowed, paths relative to the repo root. \"auto\" = the game's user:// forge_telemetry.db. Override from the CLI with --data.",
+    "consented_only": true,
+    "exclude_phases": [],
+    "_exclude_phases_help": "e.g. [\"calibration\"] to drop the fixed calibration floors.",
+    "reserved_players": [],
+    "reserved_file": null,
+    "_reserved_help": "Your reserved subset: install_id values (or unique prefixes), inline or one per line in reserved_file. When set, the 'reserved' split trains on everyone else and tests on these players, and LOPO / group k-fold leave them out entirely if exclude_reserved_from_cv is true.",
+    "exclude_reserved_from_cv": true
+  },
+
+  "splits": ["lopo", "group_kfold", "reserved"],
+  "group_kfold_k": 5,
+  "group_kfold_repeats": 3,
+  "seed": 0,
+
+  "models": [
+    "mean",
+    "old_formula",
+    "old_formula_cal",
+    "formula_v2_cal",
+    "judge_pretrained",
+    "judge_pretrained_cal",
+    "lightgbm",
+    "lightgbm_small",
+    "ridge",
+    "elastic_net",
+    "logistic",
+    "ordinal",
+    "random_forest",
+    "extra_trees",
+    "catboost",
+    "mlp",
+    "gaussian_process"
+  ],
+  "pretrained_judge_model": "ml_spike/judge/judge_model.txt",
+  "_pretrained_help": "Your current shipped/retrained Judge, scored WITHOUT retraining. Only fair if it was not trained on these real players (e.g. an mlp1_synth or synthetic Judge).",
+
+  "lightgbm_rounds": 300,
+  "bootstrap": 2000,
+  "baseline_for_comparison": "lightgbm",
+
+  "shap_models": ["lightgbm", "lightgbm_small", "random_forest", "extra_trees", "catboost"],
+
+  "out_dir": "ml/runs/judge_benchmark"
+}

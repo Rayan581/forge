@@ -26,6 +26,20 @@ const SLAM_RADIUS := 90.0
 const SLAM_WINDUP := 0.7
 const SLAM_COOLDOWN := 2.2
 const SLAM_RECOVER := 0.35
+# Apex boss tuning (Floor-5 exit-room champion; a HEAVY_BRUTE with extra behaviour, see _process_apex_ai)
+const APEX_WINDUP_MIN := [0.35, 0.28, 0.22]
+const APEX_WINDUP_MAX := [0.80, 0.60, 0.45]
+const APEX_WIDE_RADIUS := 150.0
+const APEX_COMBO_RECOVER := 0.12
+const APEX_FINAL_RECOVER := 0.3
+const APEX_DASH_TELL := 0.3
+const APEX_DASH_DURATION := 0.35
+const APEX_DASH_SPEED := 460.0
+const APEX_DASH_MIN_DIST := 190.0
+const APEX_DASH_COOLDOWN := [3.0, 2.2, 1.6]
+const APEX_PHASE2_HP := 0.66
+const APEX_PHASE3_HP := 0.33
+const APEX_SPEED_MULT := [1.0, 1.15, 1.3]
 # Agile Skirmisher tuning
 const SKIRM_TELEGRAPH := 0.2
 const LUNGE_DURATION := 0.25
@@ -82,6 +96,20 @@ var orbit_dir: float = 1.0
 var orbit_switch_timer: float = 2.0
 var orbit_radius: float = 140.0
 
+## Apex boss state (is_apex is set by Room for the Floor-5 exit-room champion).
+signal apex_phase_changed(phase: int)
+var is_apex: bool = false
+var apex_phase: int = 1
+var apex_windup: float = SLAM_WINDUP
+var apex_radius: float = SLAM_RADIUS
+var apex_combo_left: int = 0
+var apex_dash_cd: float = 1.5
+var apex_dash_dir: Vector2 = Vector2.RIGHT
+var apex_dash_hit: bool = false
+
+## Leash: when leash_rect.size != 0 the enemy is kept inside this rect (coordinates of its parent).
+var leash_rect: Rect2 = Rect2()
+
 # Pyromancer line-of-sight (walls = physics layer 3 -> mask bit 4). Cached so we don't raycast every frame.
 const WALL_MASK := 4
 const LOS_CHECK_INTERVAL := 0.1
@@ -120,6 +148,8 @@ func _ready() -> void:
 	if not sprite and has_node("AnimatedSprite2D"):
 		sprite = $AnimatedSprite2D
 	_apply_archetype()
+	if is_apex:
+		make_apex() # _apply_archetype() just reset aggro_radius; re-apply the apex settings
 	current_health = max_health
 
 func set_archetype(p_archetype: Archetype) -> void:
@@ -161,7 +191,7 @@ func _apply_archetype() -> void:
 ## ALL per-archetype visuals live here: SpriteFrames, scale, feet placement, collider radius and
 ## health-bar colour. Art is 16-px (32-px for the brute) pixel art drawn at an integer x2.
 func _apply_archetype_visuals() -> void:
-	base_modulate = Color.WHITE
+	base_modulate = FINAL_BOSS_TINT if is_final_boss else Color.WHITE
 	visual_scale = 2.0
 	body_radius = 16.0
 	bar_color = Color(0.95, 0.2, 0.25, 0.95)
@@ -288,7 +318,40 @@ func _physics_process(delta: float) -> void:
 		_update_animation(delta)
 		
 	move_and_slide()
+	_apply_leash()
 	queue_redraw()
+
+func _apply_leash() -> void:
+	if leash_rect.size == Vector2.ZERO:
+		return
+	var p := position
+	var clamped := Vector2(
+		clampf(p.x, leash_rect.position.x, leash_rect.end.x),
+		clampf(p.y, leash_rect.position.y, leash_rect.end.y))
+	if clamped != p:
+		position = clamped
+		if knockback_velocity != Vector2.ZERO:
+			knockback_velocity = Vector2.ZERO
+
+func set_leash(rect: Rect2) -> void:
+	leash_rect = rect
+
+## Turns this brute into the Apex boss (called by Room after configure_parameters()).
+func make_apex() -> void:
+	is_apex = true
+	apex_phase = 1
+	aggro_radius = maxf(aggro_radius, 700.0)
+	apex_dash_cd = 1.5
+
+## Final Boss (run goal): the Apex boss with a crimson tint. Room applies the stat buffs.
+const FINAL_BOSS_TINT := Color(1.0, 0.5, 0.55)
+var is_final_boss: bool = false
+func make_final_boss() -> void:
+	is_final_boss = true
+	make_apex()
+	base_modulate = FINAL_BOSS_TINT
+	if sprite:
+		sprite.modulate = base_modulate
 
 func _process_crawler_ai(dist_to_player: float, dir_to_player: Vector2, delta: float) -> Vector2:
 	var move_velocity = Vector2.ZERO
@@ -388,6 +451,8 @@ func _process_pyromancer_ai(dist_to_player: float, dir_to_player: Vector2, delta
 # HEAVY BRUTE: slow tank, telegraphed ground slam
 # ---------------------------------------------------------------------------
 func _process_brute_ai(dist_to_player: float, dir_to_player: Vector2, delta: float) -> Vector2:
+	if is_apex:
+		return _process_apex_ai(dist_to_player, dir_to_player, delta)
 	if current_state == State.WIND_UP:
 		phase_timer += delta
 		if phase_timer >= SLAM_WINDUP:
@@ -414,16 +479,102 @@ func _process_brute_ai(dist_to_player: float, dir_to_player: Vector2, delta: flo
 		return -dir_to_player * 40.0 if dist_to_player < 40.0 else Vector2.ZERO
 	return _wander(delta)
 
-func _do_slam() -> void:
-	attack_cooldown_timer = SLAM_COOLDOWN
+# ---------------------------------------------------------------------------
+# APEX BOSS: varied-telegraph slam combos, gap-closing dash, 3 phases, wide-area slams
+# ---------------------------------------------------------------------------
+func _apex_update_phase() -> void:
+	var ratio := current_health / maxf(max_health, 0.001)
+	var want := 3 if ratio <= APEX_PHASE3_HP else (2 if ratio <= APEX_PHASE2_HP else 1)
+	if want > apex_phase:
+		apex_phase = want
+		attack_cooldown_timer = minf(attack_cooldown_timer, 0.3)
+		apex_phase_changed.emit(apex_phase)
+
+func _apex_begin_windup(fast: bool = false, wide: bool = false) -> void:
+	var i := apex_phase - 1
+	apex_windup = randf_range(APEX_WINDUP_MIN[i], APEX_WINDUP_MAX[i])
+	if fast:
+		apex_windup = maxf(0.2, apex_windup * 0.55)
+	apex_radius = APEX_WIDE_RADIUS if wide else SLAM_RADIUS
+	current_state = State.WIND_UP
+	phase_timer = 0.0
+	emit_signal("attack_windup_started", &"slam")
+
+func _apex_roll_combo() -> int:
+	match apex_phase:
+		1: return 1 if randf() < 0.4 else 0
+		2: return 1 + (1 if randf() < 0.4 else 0)
+		_: return 2 + (1 if randf() < 0.4 else 0)
+
+func _process_apex_ai(dist_to_player: float, dir_to_player: Vector2, delta: float) -> Vector2:
+	_apex_update_phase()
+	var pi := apex_phase - 1
+	if apex_dash_cd > 0.0:
+		apex_dash_cd -= delta
+	var speed := move_speed * float(APEX_SPEED_MULT[pi])
+
+	if current_state == State.CHARGING:
+		phase_timer += delta
+		apex_dash_dir = dir_to_player
+		if phase_timer >= APEX_DASH_TELL:
+			current_state = State.LUNGE
+			phase_timer = 0.0
+			apex_dash_hit = false
+			emit_signal("attack_impact", &"lunge")
+		return Vector2.ZERO
+	if current_state == State.LUNGE:
+		phase_timer += delta
+		if not apex_dash_hit and dist_to_player < 55.0 and player_ref and player_ref.has_method("take_damage"):
+			apex_dash_hit = true
+			player_ref.take_damage(attack_damage * 0.5, apex_dash_dir)
+		if phase_timer >= APEX_DASH_DURATION or dist_to_player < 60.0:
+			apex_combo_left = _apex_roll_combo()
+			_apex_begin_windup(true, apex_phase >= 2 and randf() < 0.5)
+			return Vector2.ZERO
+		return apex_dash_dir * APEX_DASH_SPEED
+
+	if current_state == State.WIND_UP:
+		phase_timer += delta
+		if phase_timer >= apex_windup:
+			var last := apex_combo_left <= 0
+			_do_slam(apex_radius, APEX_FINAL_RECOVER if last else APEX_COMBO_RECOVER, SLAM_COOLDOWN * (1.0 - 0.15 * pi))
+			return Vector2.ZERO
+		var step := minf(maxf(dist_to_player - 70.0, 0.0) / maxf(apex_windup, 0.1), 140.0)
+		return dir_to_player * step
+	if current_state == State.ATTACK and phase_timer > 0.0:
+		phase_timer -= delta
+		if phase_timer <= 0.0 and apex_combo_left > 0:
+			apex_combo_left -= 1
+			_apex_begin_windup(true, apex_phase >= 2 and apex_combo_left == 0 and randf() < 0.7)
+		return Vector2.ZERO
+
+	if dist_to_player > APEX_DASH_MIN_DIST and apex_dash_cd <= 0.0 and dist_to_player <= aggro_radius:
+		apex_dash_cd = float(APEX_DASH_COOLDOWN[pi])
+		current_state = State.CHARGING
+		phase_timer = 0.0
+		apex_dash_dir = dir_to_player
+		emit_signal("attack_windup_started", &"lunge")
+		return Vector2.ZERO
+	if dist_to_player <= SLAM_TRIGGER_RANGE + 20.0 and attack_cooldown_timer <= 0.0:
+		apex_combo_left = _apex_roll_combo()
+		_apex_begin_windup(false, apex_phase >= 2 and randf() < 0.3)
+		return Vector2.ZERO
+	if dist_to_player > 55.0:
+		current_state = State.CHASE
+		return dir_to_player * speed
+	current_state = State.CHASE
+	return -dir_to_player * 40.0 if dist_to_player < 40.0 else Vector2.ZERO
+
+func _do_slam(radius: float = SLAM_RADIUS, recover: float = SLAM_RECOVER, cooldown: float = SLAM_COOLDOWN) -> void:
+	attack_cooldown_timer = cooldown
 	current_state = State.ATTACK
-	phase_timer = SLAM_RECOVER
+	phase_timer = recover
 	if is_instance_valid(player_ref):
 		var d := global_position.distance_to(player_ref.global_position)
-		if d <= SLAM_RADIUS and player_ref.has_method("take_damage"):
+		if d <= radius and player_ref.has_method("take_damage"):
 			player_ref.take_damage(attack_damage, (player_ref.global_position - global_position).normalized())
 	var wave := SlamShockwave.new()
-	wave.setup(SLAM_RADIUS, 0.4, Color(1.0, 0.45, 0.2))
+	wave.setup(radius, 0.4, Color(1.0, 0.45, 0.2) if radius <= SLAM_RADIUS else Color(1.0, 0.15, 0.1))
 	if get_parent():
 		get_parent().add_child(wave)
 		wave.global_position = global_position
@@ -643,6 +794,12 @@ func take_damage(amount: float, from_dir: Vector2 = Vector2.ZERO) -> void:
 		is_charging = false
 		attack_cooldown_timer = 0.35
 		
+	# Apex: a counter-hit during slam recovery (phase 2+) cuts the recovery short and chains a slam
+	if is_apex and apex_phase >= 2 and current_state == State.ATTACK and phase_timer > 0.0 \
+			and current_health > 0 and randf() < 0.5:
+		phase_timer = 0.001
+		apex_combo_left = maxi(apex_combo_left, 1)
+
 	# Apply persistent knockback impulse away from weapon hit
 	if from_dir != Vector2.ZERO:
 		apply_knockback(from_dir * 420.0)
@@ -668,11 +825,15 @@ func _draw() -> void:
 	# Ground telegraphs for the new archetypes (drawn in world scale even if the node is scaled).
 	var inv: float = 1.0 / maxf(absf(scale.x), 0.01)
 	if archetype == Archetype.HEAVY_BRUTE and current_state == State.WIND_UP:
-		var p := clampf(phase_timer / SLAM_WINDUP, 0.0, 1.0)
-		var r := SLAM_RADIUS * inv
+		var windup := apex_windup if is_apex else SLAM_WINDUP
+		var p := clampf(phase_timer / maxf(windup, 0.01), 0.0, 1.0)
+		var r := (apex_radius if is_apex else SLAM_RADIUS) * inv
 		draw_circle(Vector2.ZERO, r * p, Color(1.0, 0.2, 0.1, 0.12 + 0.28 * p))
 		draw_arc(Vector2.ZERO, r, 0, TAU, 48, Color(1.0, 0.25, 0.1, 0.35 + 0.45 * p), 3.0 * inv)
 		draw_arc(Vector2.ZERO, r * p, 0, TAU, 48, Color(1.0, 0.8, 0.3, 0.9), 2.0 * inv)
+	elif archetype == Archetype.HEAVY_BRUTE and is_apex and current_state == State.CHARGING:
+		var dp := clampf(phase_timer / APEX_DASH_TELL, 0.0, 1.0)
+		draw_line(Vector2.ZERO, apex_dash_dir * APEX_DASH_SPEED * APEX_DASH_DURATION * inv, Color(1.0, 0.2, 0.15, 0.35 + 0.5 * dp), 5.0 * inv)
 	elif archetype == Archetype.AGILE_SKIRMISHER and current_state == State.WIND_UP:
 		var tp := clampf(phase_timer / SKIRM_TELEGRAPH, 0.0, 1.0)
 		draw_line(Vector2.ZERO, aim_direction * _lunge_travel() * inv, Color(0.3, 1.0, 0.95, 0.4 + 0.5 * tp), 3.0 * inv)

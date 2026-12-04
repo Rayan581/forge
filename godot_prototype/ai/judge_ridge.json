@@ -1,0 +1,643 @@
+{
+  "model_type": "ridge_linear_v1",
+  "features": [
+    "enemy_health",
+    "enemy_damage",
+    "enemy_speed",
+    "enemy_aggro",
+    "hazard_density",
+    "resource_scarcity",
+    "room_count",
+    "archetype_complexity",
+    "archetype_mix_0",
+    "archetype_mix_1",
+    "archetype_mix_2",
+    "archetype_mix_3",
+    "archetype_mix_4",
+    "enemy_count_scale",
+    "prev_time_per_room",
+    "prev_deaths",
+    "prev_damage_frac",
+    "prev_difficulty_score"
+  ],
+  "impute_median": [
+    52.916444540023804,
+    22.645601332187653,
+    130.0,
+    247.0113754272461,
+    0.3692181549966335,
+    0.37132527828216555,
+    6.0,
+    0.45,
+    0.10816366970539093,
+    0.25834566354751587,
+    0.098394013941288,
+    0.18900923430919647,
+    0.2242143154144287,
+    1.0,
+    5.7225,
+    0.0,
+    0.49084831699728965,
+    39.0
+  ],
+  "missing_indicators": [
+    "prev_time_per_room",
+    "prev_deaths",
+    "prev_damage_frac",
+    "prev_difficulty_score"
+  ],
+  "columns": [
+    "enemy_health",
+    "enemy_damage",
+    "enemy_speed",
+    "enemy_aggro",
+    "hazard_density",
+    "resource_scarcity",
+    "room_count",
+    "archetype_complexity",
+    "archetype_mix_0",
+    "archetype_mix_1",
+    "archetype_mix_2",
+    "archetype_mix_3",
+    "archetype_mix_4",
+    "enemy_count_scale",
+    "prev_time_per_room",
+    "prev_deaths",
+    "prev_damage_frac",
+    "prev_difficulty_score",
+    "missing_prev_time_per_room",
+    "missing_prev_deaths",
+    "missing_prev_damage_frac",
+    "missing_prev_difficulty_score"
+  ],
+  "scaler_mean": [
+    54.774955786166316,
+    23.134613401787075,
+    130.6858170046048,
+    244.6620025605697,
+    0.40254475695176306,
+    0.37540113554307913,
+    5.806060606060606,
+    0.4047919172790804,
+    0.20158120109276337,
+    0.277635753606305,
+    0.09905167477148952,
+    0.18269102970759074,
+    0.23904034269578528,
+    1.0073333333333334,
+    11.852046315536313,
+    0.24848484848484848,
+    0.7800450692055385,
+    39.836363636363636,
+    0.08484848484848485,
+    0.08484848484848485,
+    0.08484848484848485,
+    0.08484848484848485
+  ],
+  "scaler_scale": [
+    26.307142631875326,
+    8.210558379094273,
+    21.601124459271407,
+    40.81684157596169,
+    0.19742837131766017,
+    0.15183468737742997,
+    1.5091517573226148,
+    0.19427474256665275,
+    0.19694141981805646,
+    0.17761219353488855,
+    0.09408831035148223,
+    0.11137132519950453,
+    0.13213249711649833,
+    0.13247816667838005,
+    28.09949858137111,
+    0.6642932959948978,
+    0.9737543127096194,
+    14.527837816596946,
+    0.2786560953350945,
+    0.2786560953350945,
+    0.2786560953350945,
+    0.2786560953350945
+  ],
+  "coef_standardised": [
+    0.07245308898129671,
+    0.043486179328891914,
+    0.048094914729931826,
+    0.05981743630436975,
+    -0.03846511931398092,
+    0.01026658322768971,
+    -0.00373276428542596,
+    0.03546778617407814,
+    -0.09028662747209615,
+    -0.010297846266025285,
+    -0.012124158875662469,
+    0.07393412317569718,
+    0.0947291587891001,
+    -0.013088355269191276,
+    -0.01079751582173285,
+    0.03416445538350799,
+    -0.011775159900639518,
+    0.0032994839112718832,
+    0.011727625792904206,
+    0.01172762579290243,
+    0.011727625792899321,
+    0.011727625792899321
+  ],
+  "intercept": 0.4666666666666667,
+  "alpha": 3.1622776601683795,
+  "raw_unit_weights": {
+    "enemy_health": 0.0027541223307737026,
+    "enemy_damage": 0.005296372953101027,
+    "enemy_speed": 0.0022265005148511623,
+    "enemy_aggro": 0.0014655086967728073,
+    "hazard_density": -0.19483075840245345,
+    "resource_scarcity": 0.06761684964759788,
+    "room_count": -0.002473418771382048,
+    "archetype_complexity": 0.18256509160942358,
+    "archetype_mix_0": -0.4584440772058366,
+    "archetype_mix_1": -0.05797938790729741,
+    "archetype_mix_2": -0.12885935383865113,
+    "archetype_mix_3": 0.6638524148227168,
+    "archetype_mix_4": 0.7169255168588805,
+    "enemy_count_scale": -0.0987963194038316,
+    "prev_time_per_room": -0.0003842600888576421,
+    "prev_deaths": 0.05142977595813401,
+    "prev_damage_frac": -0.012092536841118932,
+    "prev_difficulty_score": 0.00022711458875886365,
+    "missing_prev_time_per_room": 0.04208637811708835,
+    "missing_prev_deaths": 0.04208637811708198,
+    "missing_prev_damage_frac": 0.04208637811707082,
+    "missing_prev_difficulty_score": 0.04208637811707082
+  },
+  "raw_unit_intercept": -0.5567239224584376,
+  "output": "difficulty = (rating - 1) / 4; stars = 1 + 4 * difficulty",
+  "output_scale": "rating",
+  "target_mode": "rating",
+  "trained_at": "2026-11-30T06:05:28Z",
+  "git_commit": "d22c6efb17dc19ca9aa06905403ab67141f40ad2",
+  "sources": [
+    "forge_merged_v2.db",
+    "forge_telemetry.db"
+  ],
+  "counts": {
+    "rows_in": 179,
+    "excluded_manual_override": 10,
+    "excluded_missing_settings": 0,
+    "excluded_no_target": 4,
+    "rows_used": 165,
+    "rows_with_rating": 165,
+    "sessions": 18,
+    "players": 6,
+    "duplicates_dropped": 0,
+    "rows_rated": 165,
+    "reserved_rows": 0,
+    "reserved_players": 0,
+    "rating_counts": {
+      "1": 21,
+      "2": 27,
+      "3": 79,
+      "4": 29,
+      "5": 9
+    }
+  },
+  "feature_range": {
+    "enemy_health": {
+      "lo": 17.45472,
+      "hi": 149.80928000000003
+    },
+    "enemy_damage": {
+      "lo": 9.21824,
+      "hi": 49.86976000000001
+    },
+    "enemy_speed": {
+      "lo": 83.2,
+      "hi": 176.8
+    },
+    "enemy_aggro": {
+      "lo": 156.2,
+      "hi": 353.8
+    },
+    "hazard_density": {
+      "lo": 0.03541752413511276,
+      "hi": 0.7937062691092494
+    },
+    "resource_scarcity": {
+      "lo": 0.08796318284034729,
+      "hi": 0.7138776751422882
+    },
+    "room_count": {
+      "lo": 2.88,
+      "hi": 9.12
+    },
+    "archetype_complexity": {
+      "lo": 0.04730798823237419,
+      "hi": 0.8391361634671693
+    },
+    "archetype_mix_0": {
+      "lo": -0.013999999761581422,
+      "hi": 0.7139999878406524
+    },
+    "archetype_mix_1": {
+      "lo": -0.015,
+      "hi": 0.765
+    },
+    "archetype_mix_2": {
+      "lo": -0.007741271233558671,
+      "hi": 0.3948048329114922
+    },
+    "archetype_mix_3": {
+      "lo": -0.00850860973596573,
+      "hi": 0.43393909653425217
+    },
+    "archetype_mix_4": {
+      "lo": -0.01,
+      "hi": 0.51
+    },
+    "enemy_count_scale": {
+      "lo": 0.688,
+      "hi": 1.312
+    },
+    "prev_time_per_room": {
+      "lo": -1.519749000000001,
+      "hi": 220.7433656666667
+    },
+    "prev_deaths": {
+      "lo": -0.07,
+      "hi": 3.57
+    },
+    "prev_damage_frac": {
+      "lo": -0.10619259695798172,
+      "hi": 5.415822444857068
+    },
+    "prev_difficulty_score": {
+      "lo": 10.855,
+      "hi": 70.395
+    }
+  },
+  "feature_reference": {
+    "enemy_health": {
+      "q25": 35.0,
+      "q50": 52.916444540023804,
+      "q75": 70.0
+    },
+    "enemy_damage": {
+      "q25": 18.0,
+      "q50": 22.645601332187653,
+      "q75": 28.0
+    },
+    "enemy_speed": {
+      "q25": 116.31581783294678,
+      "q50": 130.0,
+      "q75": 143.40712040662766
+    },
+    "enemy_aggro": {
+      "q25": 239.62614871561527,
+      "q50": 247.0113754272461,
+      "q75": 250.0
+    },
+    "hazard_density": {
+      "q25": 0.32411013841629027,
+      "q50": 0.3692181549966335,
+      "q75": 0.534378706663847
+    },
+    "resource_scarcity": {
+      "q25": 0.25634012222290037,
+      "q50": 0.37132527828216555,
+      "q75": 0.41616174578666687
+    },
+    "room_count": {
+      "q25": 5.0,
+      "q50": 6.0,
+      "q75": 7.0
+    },
+    "archetype_complexity": {
+      "q25": 0.2640509456396103,
+      "q50": 0.45,
+      "q75": 0.55
+    },
+    "archetype_mix_0": {
+      "q25": 0.08128809928894043,
+      "q50": 0.10816366970539093,
+      "q75": 0.25
+    },
+    "archetype_mix_1": {
+      "q25": 0.18261346220970154,
+      "q50": 0.25834566354751587,
+      "q75": 0.383881539106369
+    },
+    "archetype_mix_2": {
+      "q25": 0.0,
+      "q50": 0.098394013941288,
+      "q75": 0.11690812557935715
+    },
+    "archetype_mix_3": {
+      "q25": 0.10678243637084961,
+      "q50": 0.18900923430919647,
+      "q75": 0.25
+    },
+    "archetype_mix_4": {
+      "q25": 0.14153242111206055,
+      "q50": 0.2242143154144287,
+      "q75": 0.30000001192092896
+    },
+    "enemy_count_scale": {
+      "q25": 1.0,
+      "q50": 1.0,
+      "q75": 1.0
+    },
+    "prev_time_per_room": {
+      "q25": 4.596083333333333,
+      "q50": 5.7225,
+      "q75": 11.840516666666666
+    },
+    "prev_deaths": {
+      "q25": 0.0,
+      "q50": 0.0,
+      "q75": 0.0
+    },
+    "prev_damage_frac": {
+      "q25": 0.20517605805769562,
+      "q50": 0.49084831699728965,
+      "q75": 1.0552734215781094
+    },
+    "prev_difficulty_score": {
+      "q25": 28.000000000000004,
+      "q50": 39.0,
+      "q75": 51.0
+    }
+  },
+  "feature_labels": {
+    "enemy_health": "enemy health",
+    "enemy_damage": "enemy damage",
+    "enemy_speed": "enemy speed",
+    "enemy_aggro": "enemy aggro range",
+    "hazard_density": "hazard density",
+    "resource_scarcity": "resource scarcity",
+    "room_count": "the number of rooms",
+    "archetype_complexity": "archetype complexity",
+    "archetype_mix_0": "the share of melee crawlers",
+    "archetype_mix_1": "the share of ranged pyromancers",
+    "archetype_mix_2": "the share of heavy brutes",
+    "archetype_mix_3": "the share of agile skirmishers",
+    "archetype_mix_4": "the share of swarmers",
+    "enemy_count_scale": "the enemy count scale",
+    "prev_time_per_room": "the previous floor's pace (s/room)",
+    "prev_deaths": "deaths on the previous floor",
+    "prev_damage_frac": "damage taken on the previous floor",
+    "prev_difficulty_score": "the previous floor's settings",
+    "first_floor": "first floor of the session"
+  },
+  "fallback_formula": {
+    "name": "old_formula_cal",
+    "definition": "clip(a * difficulty_score_v1 / 100 + b, 0, 1)",
+    "a": 1.3008199767649251,
+    "b": -0.05460737493149631
+  },
+  "measured_to_rating": {
+    "a": 0.6144792019903305,
+    "b": 0.23955443909681548,
+    "n": 165,
+    "note": "rating01 ~ a * measured_difficulty + b on the rated floors (in-sample)"
+  },
+  "in_sample": {
+    "n": 165,
+    "mae": 0.09781593181251247,
+    "rmse": 0.1372388598767037,
+    "r2": 0.7126939967079363,
+    "spearman": 0.8241578710466655
+  },
+  "test_metrics": {
+    "judge": {
+      "n": 165,
+      "mae": 0.11216944127849471,
+      "rmse": 0.1567510225926565,
+      "r2": 0.6251899190600143,
+      "spearman": 0.7807071255169841
+    },
+    "proxy_cal": {
+      "n": 165,
+      "mae": 0.11817372720916511,
+      "rmse": 0.15887707618850963,
+      "r2": 0.6149536812815501,
+      "spearman": 0.7910375872827421
+    },
+    "split": "leave-one-player-out",
+    "players": 6,
+    "rows": 165,
+    "ridge": {
+      "n": 165,
+      "mae": 0.11216944127849471,
+      "rmse": 0.1567510225926565,
+      "r2": 0.6251899190600143,
+      "spearman": 0.7807071255169841
+    },
+    "old_formula_cal": {
+      "n": 165,
+      "mae": 0.11817372720916511,
+      "rmse": 0.15887707618850963,
+      "r2": 0.6149536812815501,
+      "spearman": 0.7910375872827421
+    },
+    "players_where_ridge_better": 3,
+    "per_player_mae": {
+      "03bcd4d9328e2059042c5af946c03480": {
+        "ridge": 0.12160984973603245,
+        "old_formula_cal": 0.12141112069377076
+      },
+      "1a7845c1bb85bdd4b2cc28810252b905": {
+        "ridge": 0.1227176024581999,
+        "old_formula_cal": 0.13791895159288486
+      },
+      "5f9cfa010d8795d7dc3ac1790ab349a7": {
+        "ridge": 0.09390271514907003,
+        "old_formula_cal": 0.08680736406977503
+      },
+      "7d28f7808e1506a91ed04a434e7cfdb7": {
+        "ridge": 0.09671962413944019,
+        "old_formula_cal": 0.11697262168543648
+      },
+      "c579eff0eba00f49f9f10b0124a6f07c": {
+        "ridge": 0.10241395422878814,
+        "old_formula_cal": 0.09323877630271175
+      },
+      "pc1127_pilot2_run": {
+        "ridge": 0.10952364699023498,
+        "old_formula_cal": 0.1133264274277019
+      }
+    }
+  },
+  "mean_abs_contribution": {
+    "archetype_mix_4": 0.07496095262349883,
+    "archetype_mix_0": 0.0687984525554545,
+    "enemy_health": 0.05837094877972254,
+    "archetype_mix_3": 0.05601272266604983,
+    "enemy_aggro": 0.03745274491473415,
+    "enemy_speed": 0.03449834165707916,
+    "enemy_damage": 0.033758818398827224,
+    "hazard_density": 0.030938717407156466,
+    "archetype_complexity": 0.02850968929739821,
+    "first_floor": 0.02614379528800819,
+    "prev_deaths": 0.02122174850738944,
+    "archetype_mix_2": 0.008540062118724621,
+    "resource_scarcity": 0.00776441973589558,
+    "archetype_mix_1": 0.007718238817670649,
+    "enemy_count_scale": 0.007617096431773397,
+    "prev_damage_frac": 0.007469528545286621,
+    "prev_time_per_room": 0.0036492119641519396,
+    "room_count": 0.0029490238133723155,
+    "prev_difficulty_score": 0.002540329856369941
+  },
+  "explanation": "contribution_j = coef_standardised_j * (x_j - mean_j) / scale_j (exact linear SHAP against the mean training floor); prediction = intercept + sum of contributions",
+  "caveat": "Chosen from a 6-player benchmark. LOPO MAE ridge 0.112 vs calibrated old formula 0.120 (0.03 stars), 95 % intervals overlap; the old formula ranks floors about as well (Spearman 0.79 vs 0.77). Retrain when more players are recorded.",
+  "examples": [
+    {
+      "x": [
+        35.0,
+        10.0,
+        85.0,
+        160.0,
+        0.05,
+        0.15,
+        3.0,
+        0.07500000298023224,
+        0.699999988079071,
+        0.0,
+        0.0,
+        0.0,
+        0.30000001192092896,
+        0.7,
+        null,
+        null,
+        null,
+        null
+      ],
+      "difficulty": 0.017118982680436767,
+      "first_floor_contribution": 0.15406165080433398,
+      "top_feature": "archetype_mix_0"
+    },
+    {
+      "x": [
+        35.0,
+        10.0,
+        85.0,
+        160.0,
+        0.05,
+        0.15,
+        3.0,
+        0.07500000298023224,
+        0.699999988079071,
+        0.0,
+        0.0,
+        0.0,
+        0.30000001192092896,
+        0.7,
+        null,
+        null,
+        null,
+        null
+      ],
+      "difficulty": 0.017118982680436767,
+      "first_floor_contribution": 0.15406165080433398,
+      "top_feature": "archetype_mix_0"
+    },
+    {
+      "x": [
+        45.0,
+        14.0,
+        110.0,
+        200.0,
+        0.15,
+        0.25,
+        4.0,
+        0.125,
+        0.5,
+        0.0,
+        0.0,
+        0.0,
+        0.5,
+        0.9,
+        7.866666666666667,
+        0.0,
+        0.2,
+        12.0
+      ],
+      "difficulty": 0.21759221380277305,
+      "first_floor_contribution": -0.014283861663977984,
+      "top_feature": "archetype_mix_4"
+    },
+    {
+      "x": [
+        90.0,
+        30.0,
+        175.0,
+        350.0,
+        0.65,
+        0.7,
+        5.0,
+        0.5600000131875277,
+        0.15000000596046448,
+        0.25,
+        0.30000001192092896,
+        0.20000000298023224,
+        0.10000000149011612,
+        1.3,
+        7.7562,
+        0.0,
+        0.8280000000000001,
+        52.0
+      ],
+      "difficulty": 0.7160905650213809,
+      "first_floor_contribution": -0.014283861663977984,
+      "top_feature": "enemy_aggro"
+    },
+    {
+      "x": [
+        60.0,
+        20.0,
+        130.0,
+        250.0,
+        0.35,
+        0.4,
+        6.0,
+        0.45,
+        0.1014474555850029,
+        0.383881539106369,
+        0.1014474555850029,
+        0.18900923430919647,
+        0.2242143154144287,
+        1.0,
+        5.833875,
+        0.0,
+        0.75,
+        39.0
+      ],
+      "difficulty": 0.49957443737252527,
+      "first_floor_contribution": -0.014283861663977984,
+      "top_feature": "archetype_mix_0"
+    },
+    {
+      "x": [
+        75.88278323411942,
+        34.24000032246113,
+        115.03861904144287,
+        267.41551803424954,
+        0.7705507755279541,
+        0.36703455448150635,
+        8.0,
+        0.6843211203813553,
+        0.05645383894443512,
+        0.22546890377998352,
+        0.20242635905742645,
+        0.41374191641807556,
+        0.10190898925065994,
+        1.1600000000000001,
+        4.865625,
+        0.0,
+        0.36121394380927085,
+        45.0
+      ],
+      "difficulty": 0.6335496807339485,
+      "first_floor_contribution": -0.014283861663977984,
+      "top_feature": "archetype_mix_3"
+    }
+  ]
+}

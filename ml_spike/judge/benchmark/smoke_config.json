@@ -1,0 +1,26 @@
+{
+  "_readme": "SMOKE TEST on synthetic data (python -m ml_spike.judge.benchmark --smoke). Not real results.",
+  "data": {
+    "sources": ["ml/runs/judge_benchmark_smoke/smoke_corpus.csv"],
+    "consented_only": true,
+    "exclude_phases": [],
+    "reserved_players": ["smoke_player_06", "smoke_player_07"],
+    "reserved_file": null,
+    "exclude_reserved_from_cv": true
+  },
+  "splits": ["lopo", "group_kfold", "reserved"],
+  "group_kfold_k": 3,
+  "group_kfold_repeats": 2,
+  "seed": 0,
+  "models": [
+    "mean", "old_formula", "old_formula_cal", "formula_v2_cal", "judge_pretrained",
+    "judge_pretrained_cal", "lightgbm", "lightgbm_small", "ridge", "elastic_net", "logistic",
+    "ordinal", "random_forest", "extra_trees", "catboost", "mlp", "gaussian_process"
+  ],
+  "pretrained_judge_model": "ml_spike/judge/judge_model.txt",
+  "lightgbm_rounds": 100,
+  "bootstrap": 200,
+  "baseline_for_comparison": "lightgbm",
+  "shap_models": ["lightgbm", "lightgbm_small", "random_forest", "extra_trees", "catboost"],
+  "out_dir": "ml/runs/judge_benchmark_smoke"
+}

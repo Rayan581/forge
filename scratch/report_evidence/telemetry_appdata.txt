@@ -1,0 +1,38 @@
+﻿===== C:\Users\ryn_\AppData\Roaming\Godot\app_userdata\FORGE - Adaptive Dungeon Prototype\forge_telemetry.db (sessions since 2026-12-01)
+players (distinct install_id): 0
+sessions: 0
+sessions by mode: []
+session started_at range: (None, None)
+floors: 0
+floors by phase: []
+floors by generator: []
+rated floors (perceived_difficulty not null): 0
+adaptive floors (floor_num>=6): 0
+rated adaptive floors (floor_num>=6): 0
+floors per player: []
+frame_avg_ms: n=0
+frame_p95_ms: n=0
+frame_max_ms: n=0
+completion_time: n=0
+deaths: n=0
+total deaths over floors: None
+
+===== C:\Users\ryn_\AppData\Roaming\Godot\app_userdata\FORGE - Adaptive Dungeon Prototype\forge_telemetry.db 
+players (distinct install_id): 2
+sessions: 3
+sessions by mode: [('adaptive', 1), ('unknown', 2)]
+session started_at range: (1793772852, 1796017014)
+floors: 15
+floors by phase: [('adaptive', 10), ('calibration', 5)]
+floors by generator: [('forge', 15)]
+rated floors (perceived_difficulty not null): 15
+adaptive floors (floor_num>=6): 10
+rated adaptive floors (floor_num>=6): 10
+floors per player: [('5f9cfa010d8795d7dc3ac1790ab349a7', 15)]
+frame_avg_ms: n=15 mean=8.36 p95=8.38 max=8.42
+frame_p95_ms: n=15 mean=8.33 p95=8.33 max=8.33
+frame_max_ms: n=15 mean=28.34 p95=51.84 max=56.65
+completion_time: n=15 mean=66.64 p95=187.91 max=209.34
+deaths: n=15 mean=0.67 p95=3.60 max=5.00
+total deaths over floors: 10
+

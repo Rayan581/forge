@@ -221,6 +221,43 @@ func begin_apex_trial() -> void:
 ## Call when a new run starts.
 func reset_run_state() -> void:
 	apex_trial_active = false
+	final_boss_active = false
+	final_boss_streak = 0
+	clear_previous_floor()
+
+# --- Run goal: the Final Boss (supervisor suggestion, 2026-11-30) ---
+# Clearing FINAL_BOSS_STREAK ADAPTIVE (PPO) floors in a row whose difficulty score
+# (calculate_difficulty_score, 0-100) is at least FINAL_BOSS_SCORE_THRESHOLD summons the Final Boss
+# on the next floor (a floor below the threshold resets the streak). The boss fight is the
+# last fight of the run: beating it completes the game (victory screen, back to the main menu).
+# 65 x 2: the adaptive floors of the 30 Nov playtest peaked at 63-68, so 65 is reachable only by a
+# player the policy keeps pushing up, and 2 in a row rules out a single lucky floor.
+# Calibration floors never count (Floor 5 = 68; the Apex Trial ~86 is data-only).
+# The boss floor is SCRIPTED: no PPO step, no floor row, no rating prompt, so the policy's
+# observation, action space and reward, the training data and the Judge are all unchanged.
+# ALL boss tuning lives here: raise the multipliers to make the final fight harder later.
+const FINAL_BOSS_SCORE_THRESHOLD: int = 65
+const FINAL_BOSS_STREAK: int = 2           # cleared adaptive floors in a row at/above the threshold
+const FINAL_BOSS_ROOMS: int = 3            # start room, one combat room, boss arena (exit room)
+const FINAL_BOSS_HEALTH_MULT: float = 2.5  # boss HP = floor enemy_health x brute x2.0 x this (champion: 1.7)
+const FINAL_BOSS_DAMAGE_MULT: float = 1.25 # boss hit = floor enemy_damage x brute x1.4 x this (champion: 1.25)
+const FINAL_BOSS_SCALE: float = 1.6        # sprite/body size (champion: 1.28)
+const FINAL_BOSS_ESCORTS: bool = true      # false = the boss arena holds only the boss
+var final_boss_enabled: bool = true # feature switch (tests and studies can turn it off)
+var final_boss_active: bool = false # true while this run's Final Boss floor is being played
+var final_boss_streak: int = 0      # adaptive floors cleared in a row at/above the threshold
+
+## Main calls this for every cleared floor. Returns true when it completes the goal (Final Boss next).
+func note_floor_for_final_boss(level_num: int, score: int) -> bool:
+	if not final_boss_enabled or final_boss_active or is_baseline_mode() or is_in_calibration(level_num):
+		return false
+	final_boss_streak = final_boss_streak + 1 if score >= FINAL_BOSS_SCORE_THRESHOLD else 0
+	return final_boss_streak >= FINAL_BOSS_STREAK
+
+## The next floor is the boss floor. It keeps the cleared floor's enemy settings, in a short layout.
+func begin_final_boss() -> void:
+	final_boss_active = true
+	room_count_target = FINAL_BOSS_ROOMS
 
 func last_calibration_level() -> int:
 	return APEX_TRIAL_LEVEL if apex_trial_active else 5
@@ -433,7 +470,116 @@ func champion_enabled() -> bool:
 		return true
 	return not is_baseline_mode() and calculate_difficulty_score().score >= CHAMPION_MIN_SCORE
 
-# Calculates a 0-100 predicted difficulty score
+# ---------------------------------------------------------------------------------------------
+# The Judge (2026-11-29): ridge regression on the players' 1-5 ratings (ml_spike/judge/ridge_judge.py,
+# winner of the Judge benchmark in ml/runs/judge_benchmark). It predicts how hard the CURRENT
+# settings will feel for this player, using the previous floor's outcome as context, and explains
+# the prediction with exact per-feature contributions. If res://ai/judge_ridge.json is missing or
+# invalid, the old hand formula below is used instead (linearly rescaled onto the rating scale).
+#
+# calculate_difficulty_score() stays the old 0-100 formula ON PURPOSE: it drives game rules tuned
+# on it (count scale, champion, calibration labels, legacy a7) and the Judge's own
+# prev_difficulty_score input, so changing it would change the game and break the model's input.
+# ---------------------------------------------------------------------------------------------
+const JudgeModelScript = preload("res://scripts/JudgeModel.gd")
+const JUDGE_MODEL_PATH: String = "res://ai/judge_ridge.json"
+## Old formula -> rating scale when there is no model file: clamp(A * score / 100 + B, 0, 1).
+## Same fit as the export's fallback_formula (150 rated floors, 6 players, 2026-11-29).
+const FORMULA_FALLBACK_A: float = 1.3008
+const FORMULA_FALLBACK_B: float = -0.0546
+var judge_enabled: bool = true # tests / studies can force the formula fallback
+var judge_model = null # JudgeModel, loaded on first use
+var _judge_load_tried: bool = false
+## Outcome of the previous floor of this run ({} on the first floor): time, deaths, dmg_frac,
+## rooms, score (the old 0-100 formula of that floor's settings).
+var prev_floor_context: Dictionary = {}
+
+func _ensure_judge() -> void:
+	if _judge_load_tried:
+		return
+	_judge_load_tried = true
+	var m = JudgeModelScript.new()
+	if m.load_model(JUDGE_MODEL_PATH):
+		judge_model = m
+		print("[DifficultyManager] Judge loaded: ridge on %s rated floors (%s)" % [
+			str(m.meta.get("counts", {}).get("rows_rated", "?")), JUDGE_MODEL_PATH])
+
+## Uses an already loaded model (tests) instead of the file.
+func set_judge_model(m) -> void:
+	judge_model = m
+	_judge_load_tried = true
+
+func judge_active() -> bool:
+	if not judge_enabled:
+		return false
+	_ensure_judge()
+	return judge_model != null and judge_model.loaded
+
+## Main calls this when a floor ends, so the next floor's prediction knows how it went.
+func set_previous_floor(completion_time_sec: float, deaths: int, damage_taken: float, player_max_hp: float, rooms: int, score: float) -> void:
+	var hp: float = player_max_hp if player_max_hp > 0.0 else 100.0
+	prev_floor_context = {
+		"time_per_room": completion_time_sec / maxf(float(rooms), 1.0),
+		"deaths": float(deaths),
+		"dmg_frac": damage_taken / hp,
+		"score": score,
+	}
+
+func clear_previous_floor() -> void:
+	prev_floor_context = {}
+
+## The Judge's 18 inputs for the current settings, in JudgeModel.FEATURES order (NAN = missing).
+func judge_features() -> Array:
+	var x: Array = [enemy_health, enemy_damage, enemy_speed, enemy_aggro, hazard_density,
+		resource_scarcity, float(room_count_target), archetype_complexity]
+	for a in range(5):
+		x.append(float(archetype_mix[a]) if archetype_mix.size() > a else 0.0)
+	x.append(enemy_count_scale)
+	if prev_floor_context.is_empty():
+		x.append_array([NAN, NAN, NAN, NAN])
+	else:
+		x.append_array([prev_floor_context.time_per_room, prev_floor_context.deaths,
+			prev_floor_context.dmg_frac, prev_floor_context.score])
+	return x
+
+static func judge_tier_label(stars: float) -> String:
+	if stars < 2.0:
+		return "Accessible / Easy"
+	elif stars < 3.0:
+		return "Balanced / Moderate"
+	elif stars < 4.0:
+		return "Intense / Challenging"
+	return "Brutal / Hardcore"
+
+## The Judge's prediction for the current settings.
+## {source: "ridge" | "formula", difficulty: 0-1, stars: 1-5, score: 0-100, label, drivers:
+##  [{name, stars (signed contribution), pct}], formula_score: old 0-100 score, first_floor, ood}
+func judge_report() -> Dictionary:
+	var formula := calculate_difficulty_score()
+	var rep := {"formula_score": formula.score, "first_floor": prev_floor_context.is_empty(), "ood": 0.0}
+	if judge_active():
+		var x := judge_features()
+		var d: float = judge_model.predict(x)
+		var contrib: Dictionary = judge_model.contributions(x)
+		var total := 0.0
+		for k in contrib:
+			total += absf(contrib[k])
+		total = maxf(total, 1e-6)
+		var drivers: Array = []
+		for k in contrib:
+			drivers.append({"name": JudgeModelScript.DISPLAY_NAMES.get(k, k), "key": k,
+				"stars": 4.0 * contrib[k], "pct": int(round(100.0 * absf(contrib[k]) / total))})
+		drivers.sort_custom(func(a, b): return absf(a.stars) > absf(b.stars))
+		rep.merge({"source": "ridge", "difficulty": d, "drivers": drivers, "ood": judge_model.ood_fraction(x)})
+	else:
+		var d2: float = clampf(FORMULA_FALLBACK_A * float(formula.score) / 100.0 + FORMULA_FALLBACK_B, 0.0, 1.0)
+		rep.merge({"source": "formula", "difficulty": d2, "drivers": formula.drivers})
+	rep["stars"] = 1.0 + 4.0 * float(rep.difficulty)
+	rep["score"] = int(round(100.0 * float(rep.difficulty)))
+	rep["label"] = judge_tier_label(rep.stars)
+	return rep
+
+# Calculates a 0-100 predicted difficulty score (the OLD hand formula; see the Judge section above)
 func calculate_difficulty_score() -> Dictionary:
 	# Normalize features between 0.0 and 1.0
 	var norm_hp = clampf((enemy_health - 20.0) / 100.0, 0.0, 1.0)

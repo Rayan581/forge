@@ -118,6 +118,19 @@ def test_judge_term_in_reward(env):
     assert r1 < r0 and r2 < r0
 
 
+def test_ground_term_penalises_judge_outcome_disagreement(env):
+    base = dict(time=45.0, deaths=0, dmg_ratio=0.35, rooms=6, c=0.5, skill=0.5, reflex=0.5,
+                tactics=0.5, judge=0.27, target=0.27, ood=0.0, sev=0.2, cover=2.5, realised=0.27)  # fmt: skip
+    old_w = env.cfg.get("ground_w", 0.0)
+    env.cfg["ground_w"] = 2.0
+    try:
+        r0, p0 = env.reward(base, np.zeros(8), None)
+        r1, p1 = env.reward(dict(base, realised=0.05), np.zeros(8), None)
+    finally:
+        env.cfg["ground_w"] = old_w
+    assert p0["parts"]["ground"] == 0.0 and p1["parts"]["ground"] < 0 and r1 < r0
+
+
 # ---- layouts ----------------------------------------------------------------------------------
 def test_bsp_layouts_are_solvable_and_deterministic():
     counts = set()
@@ -204,3 +217,40 @@ def test_rating_scale_judge_term_and_count_scale(env):
         env.cfg.update(old)
     assert S.adaptive_count_scale(30) == 1.0 and S.adaptive_count_scale(90) == 1.3
     assert abs(S.adaptive_count_scale(55) - 1.15) < 1e-9
+
+
+def test_simulator_runs_with_the_ridge_judge():
+    """The shipped ridge Judge (rating scale) drops into sim-v4; the exploit gap compares it with
+    the realised difficulty mapped onto the same scale."""
+    ridge = CFG.REPO_ROOT / "ml_spike" / "judge" / "judge_ridge.json"
+    if not ridge.exists():
+        pytest.skip("run python -m ml_spike.judge.ridge_judge first")
+    cfg = dict(CFG.DEFAULTS["sim"], judge_scale="rating", judge_target=0.625, max_levels=4)
+    env = S.DungeonDifficultyEnvV2(PM, str(ridge), cfg)
+    assert env.judge.kind == "ridge" and env.judge.output_scale == "rating"
+    rows = S.run_episode(env, lambda obs: np.zeros(8, dtype=np.float32), 7)
+    assert len(rows) == 4
+    for r in rows:
+        assert 0.0 <= r["judge"] <= 1.0 and 0.0 <= r["realised"] <= 1.0
+        assert r["realised"] == pytest.approx(env.judge.realised_on_judge_scale(r["measured"]))
+    s = S.summarize([rows])
+    assert s["judge_gap"] == pytest.approx(np.mean([abs(r["judge"] - r["realised"]) for r in rows]))
+
+
+def test_direction_term_and_per_room_obs(env):
+    base = dict(time=45.0, deaths=0, dmg_ratio=0.35, rooms=6, c=0.5, skill=0.5, reflex=0.5,
+                tactics=0.5, judge=0.27, target=0.27, ood=0.0, sev=0.2, cover=2.5, prev_score=0.4)  # fmt: skip
+    keep = dict(env.cfg)
+    env.cfg.update(dir_w=5.0, dir_clean_step=0.05, dir_death_step=0.05)
+    try:
+        pen = lambda **kw: env.reward(dict(base, **kw), np.zeros(8), None)[1]["parts"]["direction"]
+        clean = dict(seen_deaths=0, seen_dmg=0.0)
+        died = dict(seen_deaths=1, seen_dmg=0.8)
+        assert pen(score_change=0.10, **clean) == 0 > pen(score_change=0.0, **clean)
+        assert pen(score_change=-0.10, **died) == 0 > pen(score_change=0.0, **died)
+        env.cfg.update(obs_time_mode="per_room", time_per_room_norm=18.0)
+        obs, _ = env.reset(seed=1)
+        assert abs(float(obs[0]) - min(env.last_tpr / 18.0, 1.0)) < 1e-6
+    finally:
+        env.cfg.clear()
+        env.cfg.update(keep)

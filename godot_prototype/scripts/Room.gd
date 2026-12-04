@@ -55,8 +55,11 @@ func _process(delta: float) -> void:
 	# Animate Exit Portal vortex spin & pulse if present
 	if exit_portal and exit_portal.visible and portal_sprite:
 		portal_sprite.rotation += delta * 1.6
-		var is_open = (room_data and (room_data.is_cleared or enemies_alive <= 0))
+		var is_open = is_portal_open()
 		if is_open:
+			for b in exit_portal.get_overlapping_bodies():
+				if b is Player:
+					_on_exit_portal_entered(b)
 			var pulse = 1.0 + sin(Time.get_ticks_msec() / 180.0) * 0.08
 			portal_sprite.scale = Vector2(pulse, pulse)
 			portal_sprite.modulate = Color(1.1, 1.0, 1.2, 1.0)
@@ -172,8 +175,12 @@ func spawn_entities(p_diff: DifficultyManager) -> void:
 	# difficulty manager's archetype_mix; a SWARMER slot spawns a pack of 3 bodies (contract 1).
 	for i in range(room_data.enemies_count):
 		var arch: int = p_diff.sample_archetype(randf())
-		var is_apex: bool = (room_data.room_type == DungeonGenerator.RoomType.EXIT and i == 0 \
-				and p_diff.champion_enabled())
+		var is_exit_lead: bool = room_data.room_type == DungeonGenerator.RoomType.EXIT and i == 0
+		var is_final_boss: bool = is_exit_lead and p_diff.final_boss_active
+		var is_apex: bool = is_exit_lead and (p_diff.champion_enabled() or is_final_boss)
+		if p_diff.final_boss_active and room_data.room_type == DungeonGenerator.RoomType.EXIT \
+				and i > 0 and not DifficultyManager.FINAL_BOSS_ESCORTS:
+			continue # boss-only arena
 		if is_apex:
 			arch = Enemy.Archetype.HEAVY_BRUTE # Floor 5 exit-room champion
 		var bodies: int = 3 if arch == Enemy.Archetype.SWARMER else 1
@@ -194,13 +201,24 @@ func spawn_entities(p_diff: DifficultyManager) -> void:
 			if arch == Enemy.Archetype.SWARMER:
 				e.set_swarm_offset_deg(offsets[k])
 			e.configure_parameters(p_diff.enemy_health, p_diff.enemy_damage, p_diff.enemy_speed, p_diff.enemy_aggro)
+			# Exit room: every enemy must die to open the portal, so none may leave the room
+			if room_data.room_type == DungeonGenerator.RoomType.EXIT:
+				e.set_leash(_leash_rect())
 			
 			# Floor 5 Apex Mini-boss buff for the lead champion in the Exit room
-			if is_apex:
+			if is_final_boss:
+				# Run goal: the Final Boss (same Apex AI, tougher, crimson tint; tuning in DifficultyManager)
+				e.max_health *= DifficultyManager.FINAL_BOSS_HEALTH_MULT
+				e.current_health = e.max_health
+				e.scale = Vector2.ONE * DifficultyManager.FINAL_BOSS_SCALE
+				e.attack_damage *= DifficultyManager.FINAL_BOSS_DAMAGE_MULT
+				e.make_final_boss()
+			elif is_apex:
 				e.max_health *= 1.7
 				e.current_health = e.max_health
 				e.scale = Vector2(1.28, 1.28)
 				e.attack_damage *= 1.25
+				e.make_apex() # phased combo / dash / wide-slam behaviour (Enemy._process_apex_ai)
 			
 			e.enemy_damaged.connect(func(dmg, pos2): emit_signal("enemy_damaged_in_room", dmg, pos2))
 			e.enemy_defeated.connect(_on_enemy_defeated)
@@ -240,9 +258,28 @@ func _on_player_entered_room(body: Node2D) -> void:
 		room_data.is_visited = true
 		emit_signal("room_entered", self)
 
+## Interior of the room shrunk by a margin so leashed enemies never touch the door gaps.
+func _leash_rect() -> Rect2:
+	var m := 40.0
+	return Rect2(-room_width / 2.0 + m, -room_height / 2.0 + m, room_width - 2.0 * m, room_height - 2.0 * m)
+
+## Number of enemies in this room still alive (ground truth, independent of the counter).
+func living_enemy_count() -> int:
+	var n := 0
+	for child in entities_container.get_children():
+		if child is Enemy and not child.is_dying and child.current_health > 0.0:
+			n += 1
+	return n
+
+## The exit portal opens only when the room is cleared AND no living enemy is left in it.
+func is_portal_open() -> bool:
+	if room_data == null:
+		return false
+	return (room_data.is_cleared or enemies_alive <= 0) and living_enemy_count() == 0
+
 func _on_exit_portal_entered(body: Node2D) -> void:
 	if body is Player and room_data and room_data.room_type == DungeonGenerator.RoomType.EXIT:
-		if room_data.is_cleared or enemies_alive <= 0:
+		if is_portal_open():
 			emit_signal("dungeon_escaped")
 
 func _tile(col: int, row: int, pos: Vector2) -> void:

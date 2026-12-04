@@ -9,7 +9,7 @@ extends CanvasLayer
 
 signal start_run_requested
 signal exit_game_requested
-## Consent or "rate each floor" changed from the Data & Privacy tab (already saved to settings).
+## Kept for Main's wiring; consent is now asked per run by Main, not changed from this menu.
 signal settings_changed
 
 enum Tab { HOW_TO_PLAY, CONTROLS, ABOUT, PRIVACY }
@@ -32,8 +32,6 @@ var _embers: CPUParticles2D
 var _portal: Sprite2D
 var _hero: AnimatedSprite2D
 var _time: float = 0.0
-var _consent_toggle: CheckButton
-var _rate_toggle: CheckButton
 var _privacy_status: Label
 var _starting: bool = false
 
@@ -459,18 +457,18 @@ func _page_privacy() -> Control:
 	page.add_child(_privacy_status)
 	page.add_child(ForgeUI.spacer(2))
 
-	_consent_toggle = ForgeUI.toggle("Share anonymous gameplay data with the FORGE study", false)
-	_consent_toggle.toggled.connect(_on_consent_toggled)
-	page.add_child(_consent_toggle)
-	_rate_toggle = ForgeUI.toggle("Ask me to rate how hard each floor felt (1–5)", true)
-	_rate_toggle.toggled.connect(_on_rate_toggled)
-	page.add_child(_rate_toggle)
+	page.add_child(ForgeUI.paragraph(
+		"Every time you press Enter the Dungeon, FORGE asks whether to record that run. If you agree, " +
+		"the run's gameplay statistics are saved and you rate how hard each floor felt (1–5); tick " +
+		"\"Don't ask again this run\" on the rating card to stop the ratings for the rest of that run. " +
+		"If you decline, nothing from the run is saved and no rating is asked. The tutorial is never recorded.",
+		14, 800))
 	page.add_child(ForgeUI.spacer(4))
 	page.add_child(ForgeUI.paragraph(
 		"Recorded per floor: time, deaths, damage, kills, the difficulty settings you played and your rating. " +
-		"Never recorded: your name, accounts, IP address or hardware identifiers. A random ID groups your sessions. " +
-		"Everything is stored on this PC; the study only uses sessions where sharing was on.",
-		14, 800))
+		"Never recorded: your name, accounts, IP address or hardware identifiers. A random ID groups sessions. " +
+		"Everything is stored on this PC.",
+		14, 800, ForgeUI.DIM))
 	page.add_child(ForgeUI.spacer(6))
 	var open_btn := ForgeUI.button("Open data folder", false, Vector2(220, 42))
 	open_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -513,35 +511,11 @@ func _show_tab(tab: int) -> void:
 func refresh_settings() -> void:
 	if _status_chip == null:
 		return
-	var sharing := settings != null and settings.consent_given
-	var decided := settings != null and settings.consent_decided
-	if sharing:
-		_status_chip.text = "●  Sharing gameplay data"
-		_status_chip.add_theme_color_override("font_color", ForgeUI.GREEN)
-	else:
-		_status_chip.text = "○  Not sharing gameplay data" if decided else "○  Data sharing not set"
-		_status_chip.add_theme_color_override("font_color", ForgeUI.DIM)
+	_status_chip.text = "○  Data recording: asked before each run"
+	_status_chip.add_theme_color_override("font_color", ForgeUI.DIM)
 	_status_chip.add_theme_color_override("font_hover_color", ForgeUI.TEXT)
 	_status_chip.visible = settings != null
-	_consent_toggle.set_pressed_no_signal(sharing)
-	_rate_toggle.set_pressed_no_signal(settings == null or settings.rate_floors)
-	_rate_toggle.disabled = not sharing
-	_privacy_status.text = ("You are sharing anonymous gameplay data. Thank you!" if sharing
-		else "You are not sharing data. The game works exactly the same either way.")
-
-func _on_consent_toggled(on: bool) -> void:
-	if settings == null:
-		return
-	settings.set_consent(on)
-	refresh_settings()
-	settings_changed.emit()
-
-func _on_rate_toggled(on: bool) -> void:
-	if settings == null:
-		return
-	settings.rate_floors = on
-	settings.save_to_disk()
-	settings_changed.emit()
+	_privacy_status.text = "You choose before every run. The game works exactly the same either way."
 
 func _on_play() -> void:
 	if _starting:

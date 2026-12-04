@@ -26,6 +26,7 @@ Reward (weights in ``config["sim"]``; 0 switches a term off)::
     - flow_dmg_w * |dmg - 0.35|
     - judge_w * max(0, |D_judge - D_target(skill)| - judge_tol)   # NEW: empirical Judge
     - ood_w * (share of settings outside the Judge's training range)  # NEW: anti-exploit
+    - ground_w * max(0, |D_judge - D_realised| - ground_tol)   # anti-exploit: Judge vs MLP1 outcome
     - room_w, complex_w, sev_w, cover_w   (sim-v3 hidden-skill priors, unchanged definitions)
     - balance_w * mean(a^2) - smooth_w * mean|a_t - a_{t-1}|
 
@@ -96,6 +97,20 @@ def params_from_action(action) -> tuple[dict, float]:
     return p, float(a[7])
 
 
+def weighted_score(params: dict, weights: dict) -> float:
+    """0-1 settings score: sum(weight x setting scaled to the PPO range)."""
+    return float(sum(w * sim.norm(params[k], k) for k, w in weights.items()))
+
+
+def legacy_obs(obs, norm_s: float) -> np.ndarray:
+    """Per-room observation -> the shipped game's total-time observation (for the old policy)."""
+    o = np.array(obs, dtype=np.float32)
+    lo, hi = sim.PARAM_RANGES["room_count"]
+    rooms = lo + float(o[6]) * (hi - lo)
+    o[0] = min(float(o[0]) * norm_s * rooms / D.TIME_NORM_S, 1.0)
+    return o
+
+
 class DungeonDifficultyEnvV2(gym.Env):
     """sim-v4: same 8-D/8-D contract as sim-v3; MLP1 outcomes; Judge difficulty in the reward."""
 
@@ -154,6 +169,7 @@ class DungeonDifficultyEnvV2(gym.Env):
             ds.append(d)
             rs.append(r)
             self._remember(x, p, t, d, r)
+        self.last_tpr = float(np.mean([t / max(1.0, c["rooms"]) for t, c in zip(ts, sim.CAL_LEVELS)]))
         return float(np.mean(ts)), int(round(np.mean(ds))), float(np.mean(rs))
 
     # ---------------------------------------------------------------- player model
@@ -187,11 +203,16 @@ class DungeonDifficultyEnvV2(gym.Env):
         )
 
     # ---------------------------------------------------------------- observation
+    def _time_obs(self) -> float:
+        if self.cfg.get("obs_time_mode", "total") != "per_room":
+            return float(np.clip(self.last_time / D.TIME_NORM_S, 0, 1))
+        return float(np.clip(self.last_tpr / self.cfg["time_per_room_norm"], 0, 1))
+
     def _get_obs(self):
         p = self.params
         return np.array(
             [
-                np.clip(self.last_time / D.TIME_NORM_S, 0, 1),
+                self._time_obs(),
                 np.clip(self.last_deaths / D.DEATH_NORM, 0, 1),
                 np.clip(self.last_dmg, 0, 1),
                 sim.norm(p["enemy_health"], "enemy_health"),
@@ -234,6 +255,10 @@ class DungeonDifficultyEnvV2(gym.Env):
         judge_err = abs(self.judge_compare(out["judge"]) - out["target"])
         parts["judge"] = -c["judge_w"] * max(0.0, judge_err - c["judge_tol"])
         parts["ood"] = -c["ood_w"] * out["ood"]
+        # grounding: the Judge's verdict must agree with the realised (MLP1) outcome on its scale
+        realised = out.get("realised", out.get("measured"))
+        ground_err = 0.0 if realised is None else abs(self.judge_compare(out["judge"]) - realised)
+        parts["ground"] = -c.get("ground_w", 0.0) * max(0.0, ground_err - c.get("ground_tol", 0.10))
         parts["rooms"] = -c["room_w"] * abs(rooms - (5.0 + 4.0 * out["skill"])) / 4.0
         parts["complexity"] = -c["complex_w"] * abs(out["c"] - out["skill"])
         sev_t = sim.SEV_LO + (sim.SEV_HI - sim.SEV_LO) * out["reflex"]
@@ -243,6 +268,17 @@ class DungeonDifficultyEnvV2(gym.Env):
         parts["balance"] = -c["balance_w"] * float(np.mean(np.square(action_vec)))
         smooth = 0.0 if prev_action is None else float(np.mean(np.abs(action_vec - prev_action)))
         parts["smooth"] = -c["smooth_w"] * smooth
+        # direction term: judged against the previous floor's outcome (what the policy observed)
+        parts["direction"] = 0.0
+        rise = out.get("score_change")
+        if c.get("dir_w", 0.0) and rise is not None:
+            prev = out["prev_score"]
+            if out["seen_deaths"] > 0:
+                step = min(c["dir_death_step"], max(0.0, prev - c["dir_floor"]))
+                parts["direction"] = -c["dir_w"] * max(0.0, rise + step)
+            elif out["seen_dmg"] <= c["dir_clean_dmg"]:
+                step = min(c["dir_clean_step"], c["dir_ceil"] - prev)
+                parts["direction"] = -c["dir_w"] * max(0.0, step - rise)
         total = float(sum(parts.values()))
         return total, dict(parts=parts, pace_err=time_err, smooth=smooth, judge_err=judge_err)
 
@@ -259,6 +295,16 @@ class DungeonDifficultyEnvV2(gym.Env):
             return self._play(params, mix, (a7 + 1.0) / 2.0, cs, x, a)
         x = self.pm.sample_from_action(a, skill, self._hist_arr(), self.rng)
         return self._play(params, sim.archetype_mix(a7), (a7 + 1.0) / 2.0, 1.0, x, a)
+
+    def _random_outcome(self, rooms):
+        """Training only: replace what the policy sees about the last floor with a random outcome."""
+        g = self.rng
+        self.last_tpr = float(g.uniform(2.0, self.cfg["time_per_room_norm"]))
+        self.last_time = self.last_tpr * rooms
+        if g.random() < 0.5:  # clean floor
+            self.last_deaths, self.last_dmg = 0, float(g.uniform(0.0, self.cfg["dir_clean_dmg"]))
+        else:
+            self.last_deaths, self.last_dmg = int(g.integers(0, 4)), float(g.uniform(0.35, 1.0))
 
     def step_params(self, params: dict, a7: float, count_scale: float = 1.0):
         """Play a floor with explicit settings (static +8 %, BSP baseline). Not clipped to the box."""
@@ -287,10 +333,22 @@ class DungeonDifficultyEnvV2(gym.Env):
             cover=float(supply / max(r, 0.20)),
             proxy=sim.difficulty_score(params) / 100.0,
         )  # fmt: skip
+        # realised difficulty on the Judge's own scale (identity for a measured-scale Judge; the
+        # ridge Judge is on the rating scale), used by the grounding term and the exploit check
+        realise = getattr(self.judge, "realised_on_judge_scale", None)
+        out["realised"] = float(realise(out["measured"])) if realise else out["measured"]
+        w = self.cfg.get("dir_score_weights")
+        if w and self.level > 0:  # not after calibration: its fixed ramp is not a policy floor
+            out["prev_score"] = weighted_score(self.params, w)
+            out["score_change"] = weighted_score(params, w) - out["prev_score"]
+            out["seen_deaths"], out["seen_dmg"] = self.last_deaths, self.last_dmg
         reward, extra = self.reward(out, np.asarray(action_vec, dtype=np.float64), self.prev_action)
         # advance state
         self.params = dict(params)
         self.last_time, self.last_deaths, self.last_dmg = t, d, r
+        self.last_tpr = t / max(1.0, params["room_count"])
+        if self.rng.random() < self.cfg.get("explore_outcome_p", 0.0):
+            self._random_outcome(params["room_count"])
         self._remember(x, params, t, d, r)
         self.prev_action = np.asarray(action_vec, dtype=np.float64)
         self.level += 1
@@ -384,7 +442,8 @@ def summarize(rows_list) -> dict:
         vals = np.array([np.mean([r[k] for r in rows]) for rows in rows_list], dtype=float)
         out[k] = float(vals.mean())
     out["judge_gap"] = float(
-        np.mean([np.mean([abs(r["judge"] - r["measured"]) for r in rows]) for rows in rows_list])
+        np.mean([np.mean([abs(r["judge"] - r.get("realised", r["measured"])) for r in rows])
+                 for rows in rows_list])
     )
     out["fit_err"] = float(
         np.mean([np.mean([abs(r["measured"] - r["target"]) for r in rows]) for rows in rows_list])

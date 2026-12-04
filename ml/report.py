@@ -159,7 +159,27 @@ def build(cfg: dict, manifest: dict, out: Path) -> Path:
         summary["mlp1_mae"] = rep["accuracy"]["mae"].get("model")
 
     # ---- 2 Judge ----------------------------------------------------------------------------
-    if "judge" in st:
+    if "judge" in st and st["judge"].get("kind") == "ridge":
+        meta = _load(st["judge"]["meta"])
+        tm = meta["test_metrics"]
+        t = Table("judge_vs_formula", ["Model", "MAE", "RMSE", "R2", "Spearman"],
+                  f"Ridge Judge vs the old formula (rescaled on the same players), leave-one-player-out "
+                  f"({tm['players']} players, {tm['rows']} rated floors)")  # fmt: skip
+        for k, name in (("ridge", "ridge Judge (shipped)"), ("old_formula_cal", "old formula, rescaled")):
+            t.add(name, tm[k]["mae"], tm[k]["rmse"], tm[k]["r2"], tm[k]["spearman"])
+        tables.append(t)
+        t = Table("judge_weights", ["Feature", "weight per SD", "stars per SD"],
+                  "Ridge Judge weights (standardised features, largest first)")  # fmt: skip
+        w = sorted(zip(meta["columns"], meta["coef_standardised"]), key=lambda kv: -abs(kv[1]))
+        for c, v in w:
+            t.add(c, v, 4 * v)
+        tables.append(t)
+        md += [f"> **Judge caveat.** {meta.get('caveat', '')}", ""]
+        summary["judge"] = {"kind": "ridge", "test_mae": tm["ridge"]["mae"],
+                            "old_formula_mae": tm["old_formula_cal"]["mae"],
+                            "beats_old_formula": tm["ridge"]["mae"] < tm["old_formula_cal"]["mae"],
+                            "players_where_better": tm["players_where_ridge_better"]}  # fmt: skip
+    elif "judge" in st:
         meta = _load(st["judge"]["meta"])
         tm = meta["test_metrics"]
         tc = meta["training_corpus"]
@@ -269,7 +289,10 @@ def build(cfg: dict, manifest: dict, out: Path) -> Path:
         t.save(tabs)
 
     md += ["## Figures", ""]
-    if "judge" in st:
+    if "judge" in st and st["judge"].get("kind") == "ridge":
+        if st["judge"].get("figures"):
+            fig(st["judge"]["figures"], "judge_contributions.png")
+    elif "judge" in st:
         fig(f"{st['judge']['figures']}/shap_beeswarm.png", "judge_shap_beeswarm.png")
         fig(f"{st['judge']['figures']}/shap_mean_abs_bar.png", "judge_shap_bar.png")
         ex = REPO_ROOT / st["judge"]["insight_example"]

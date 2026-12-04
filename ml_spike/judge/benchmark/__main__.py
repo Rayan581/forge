@@ -1,8 +1,8 @@
 """One command for the whole benchmark: data check -> benchmark (all splits) -> SHAP.
 
-    python -m ml_spike.judge.benchmark            # real data, config.json
-    python -m ml_spike.judge.benchmark --smoke    # synthetic smoke test, smoke_config.json
-    python -m ml_spike.judge.benchmark --data "D:/telemetry/*.db" --no-shap
+python -m ml_spike.judge.benchmark            # real data, config.json
+python -m ml_spike.judge.benchmark --smoke    # synthetic smoke test, smoke_config.json
+python -m ml_spike.judge.benchmark --data "D:/telemetry/*.db" --no-shap
 """
 
 from __future__ import annotations

@@ -264,8 +264,13 @@ class ElasticNet(Base):
 
         cv = list(_inner_cv(groups).split(X, y, groups))  # inner folds by player too
         self.model = _dense_pipeline(
-            ElasticNetCV(l1_ratio=[0.1, 0.5, 0.9, 1.0], alphas=np.logspace(-4, 0, 40), cv=cv, max_iter=20000,
-                         random_state=self.seed)  # fmt: skip
+            ElasticNetCV(
+                l1_ratio=[0.1, 0.5, 0.9, 1.0],
+                alphas=np.logspace(-4, 0, 40),
+                cv=cv,
+                max_iter=20000,
+                random_state=self.seed,
+            )  # fmt: skip
         )
         self.model.fit(X, y)
         return self
@@ -379,8 +384,13 @@ class MLP(Base):
         self.models = []
         for s in range(5):
             m = _dense_pipeline(
-                MLPRegressor(hidden_layer_sizes=(16,), alpha=1.0, solver="lbfgs", max_iter=3000,
-                             random_state=self.seed + s)  # fmt: skip
+                MLPRegressor(
+                    hidden_layer_sizes=(16,),
+                    alpha=1.0,
+                    solver="lbfgs",
+                    max_iter=3000,
+                    random_state=self.seed + s,
+                )  # fmt: skip
             )
             self.models.append(m.fit(X, y))
         return self
@@ -403,8 +413,9 @@ class GaussianProcess(Base):
             0.02, (1e-4, 0.5)
         )
         self.model = _dense_pipeline(
-            GaussianProcessRegressor(kernel=kernel, normalize_y=True, n_restarts_optimizer=2,
-                                     random_state=self.seed)  # fmt: skip
+            GaussianProcessRegressor(
+                kernel=kernel, normalize_y=True, n_restarts_optimizer=2, random_state=self.seed
+            )  # fmt: skip
         )
         self.model.fit(X, y)
         return self

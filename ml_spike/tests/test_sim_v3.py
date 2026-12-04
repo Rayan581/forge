@@ -16,7 +16,7 @@ import train_ppo_difficulty as tpd
 from train_ppo_difficulty import DungeonDifficultyEnv, archetype_mix
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-WEIGHTS = os.path.join(REPO_ROOT, "godot_prototype", "ai", "policy_weights.json")
+WEIGHTS = os.path.join(REPO_ROOT, "godot_prototype", "ai", "policy_weights_v3.json")
 DMG, SCAR = 1, 5  # indices in the action vector
 
 

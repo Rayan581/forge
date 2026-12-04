@@ -192,7 +192,8 @@ def lopo_check(X, y, df, groups) -> Dict:
         "old_formula_cal": {**C.regression_metrics(y, pf), "spearman": C.spearman(pf, y)},
         "players_where_ridge_better": int((per_r < per_f).sum()),
         "per_player_mae": {
-            str(g): {"ridge": float(per_r[g]), "old_formula_cal": float(per_f[g])} for g in per_r.index
+            str(g): {"ridge": float(per_r[g]), "old_formula_cal": float(per_f[g])}
+            for g in per_r.index
         },
     }
 
@@ -230,10 +231,15 @@ def train(cfg: Dict, sources: Optional[List[str]] = None) -> Dict:
         fallback_formula={
             "name": "old_formula_cal",
             "definition": "clip(a * difficulty_score_v1 / 100 + b, 0, 1)",
-            "a": float(a), "b": float(b),
+            "a": float(a),
+            "b": float(b),
         },  # fmt: skip
-        measured_to_rating={"a": float(ma), "b": float(mb), "n": int(len(y)),
-                            "note": "rating01 ~ a * measured_difficulty + b on the rated floors (in-sample)"},  # fmt: skip
+        measured_to_rating={
+            "a": float(ma),
+            "b": float(mb),
+            "n": int(len(y)),
+            "note": "rating01 ~ a * measured_difficulty + b on the rated floors (in-sample)",
+        },  # fmt: skip
         in_sample={**C.regression_metrics(y, sk), "spearman": C.spearman(sk, y)},
         test_metrics=None,  # filled below
         mean_abs_contribution=mean_abs.to_dict(),
@@ -254,7 +260,9 @@ def parity_examples(model: RidgeJudge, X: np.ndarray, n: int = 6) -> List[Dict]:
     (godot_prototype/tests/test_judge_model.gd). Missing values are written as null."""
     first = np.flatnonzero(np.isnan(X[:, -1]))[:2]
     rest = np.flatnonzero(~np.isnan(X[:, -1]))
-    idx = list(first) + list(rest[np.linspace(0, len(rest) - 1, max(n - len(first), 1)).astype(int)])
+    idx = list(first) + list(
+        rest[np.linspace(0, len(rest) - 1, max(n - len(first), 1)).astype(int)]
+    )
     out = []
     for i in idx:
         x = X[i]
@@ -271,8 +279,10 @@ def weights_table(meta: Dict) -> pd.DataFrame:
     rows = []
     labels = meta.get("feature_labels", {})
     mac = meta.get("mean_abs_contribution", {})
-    for c, w_std, w_raw in zip(meta["columns"], meta["coef_standardised"], meta["raw_unit_weights"].values()):
-        base = c[len("missing_"):] if c.startswith("missing_") else c
+    for c, w_std, w_raw in zip(
+        meta["columns"], meta["coef_standardised"], meta["raw_unit_weights"].values()
+    ):
+        base = c[len("missing_") :] if c.startswith("missing_") else c
         rows.append(dict(column=c, label=labels.get(base, base) + (" missing" if c != base else ""),
                          weight_standardised=w_std, weight_raw_units=w_raw,
                          stars_per_sd=4 * w_std, mean_abs_contribution=mac.get(c, np.nan)))  # fmt: skip
@@ -349,7 +359,9 @@ def save(res: Dict, out_json: Path, godot_copy: Optional[Path] = GODOT_COPY) -> 
 def main(argv: Optional[List[str]] = None) -> int:
     from ml_spike.judge.benchmark.data import DEFAULT_CONFIG, load_config
 
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("--config", default=str(DEFAULT_CONFIG), help="benchmark config (data section)")
     ap.add_argument("--data", nargs="+", help="override data.sources")
     ap.add_argument("--out", default=str(DEFAULT_OUT))
@@ -359,7 +371,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     res = train(cfg, a.data)
     paths = save(res, Path(a.out), None if a.no_godot_copy else GODOT_COPY)
     tm = res["meta"]["test_metrics"]
-    print(f"[ridge_judge] {tm['rows']} rated floors, {tm['players']} players, alpha {res['meta']['alpha']:.3g}")
+    print(
+        f"[ridge_judge] {tm['rows']} rated floors, {tm['players']} players, alpha {res['meta']['alpha']:.3g}"
+    )
     print(f"[ridge_judge] LOPO MAE ridge {tm['ridge']['mae']:.4f} vs old formula (calibrated) "
           f"{tm['old_formula_cal']['mae']:.4f}; ridge better for {tm['players_where_ridge_better']}/{tm['players']} players")  # fmt: skip
     for k, p in paths.items():

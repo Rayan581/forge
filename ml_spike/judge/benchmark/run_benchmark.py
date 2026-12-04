@@ -133,7 +133,9 @@ def bootstrap(y, preds: Dict[str, np.ndarray], groups, baseline: Optional[str], 
 
 
 # ---- running --------------------------------------------------------------------------------
-def run_split(data: BenchData, split: str, names: List[str], cfg: Dict, out: Path) -> Optional[pd.DataFrame]:
+def run_split(
+    data: BenchData, split: str, names: List[str], cfg: Dict, out: Path
+) -> Optional[pd.DataFrame]:
     reps = make_folds(data, split, cfg)
     if not reps:
         print(f"[{split}] no folds (nothing to do)")
@@ -210,9 +212,14 @@ def run_split(data: BenchData, split: str, names: List[str], cfg: Dict, out: Pat
         pred_df[k] = per_rep_preds[0][k][test_mask]
     pred_df.to_csv(out / "predictions.csv", index=False)
     per_player = pd.DataFrame(
-        [{"player": p, "floors": len(g), **{k: float(np.mean(np.abs(g[k] - g["target"])))
-                                            for k in available}}  # fmt: skip
-         for p, g in pred_df.groupby("player")]
+        [
+            {
+                "player": p,
+                "floors": len(g),
+                **{k: float(np.mean(np.abs(g[k] - g["target"]))) for k in available},
+            }  # fmt: skip
+            for p, g in pred_df.groupby("player")
+        ]
     )
     per_player.to_csv(out / "per_player_mae.csv", index=False)
     plot(res, split, out / "benchmark.png", base, data)
@@ -275,10 +282,18 @@ def plot(res: pd.DataFrame, split: str, path: Path, base: Optional[str], data: B
     ys = np.arange(len(r))
     colors = [ORANGE if m == base else GREY if f == "baseline" else BLUE
               for m, f in zip(r["model"], r["family"])]  # fmt: skip
-    fig, axes = plt.subplots(1, 2, figsize=(11, 0.42 * len(r) + 1.8), sharey=True, facecolor=SURFACE)
+    fig, axes = plt.subplots(
+        1, 2, figsize=(11, 0.42 * len(r) + 1.8), sharey=True, facecolor=SURFACE
+    )
     for ax, col, lo, hi, label in [
         (axes[0], "mae", "mae_lo", "mae_hi", "MAE on (rating-1)/4 (lower is better)"),
-        (axes[1], "spearman", "spearman_lo", "spearman_hi", "Spearman vs rating (higher is better)"),
+        (
+            axes[1],
+            "spearman",
+            "spearman_lo",
+            "spearman_hi",
+            "Spearman vs rating (higher is better)",
+        ),
     ]:
         ax.set_facecolor(SURFACE)
         v = r[col].to_numpy(float)
@@ -346,8 +361,17 @@ def main(argv: Optional[List[str]] = None) -> int:
     (out / "run.json").write_text(json.dumps(run_meta, indent=2, default=str), encoding="utf-8")
     for s, res in results.items():
         print(f"\n== {s} ==")
-        cols = ["model", "mae", "rmse", "r2", "spearman", "within_player_spearman", "exact",
-                "within_1", "player_mae"]
+        cols = [
+            "model",
+            "mae",
+            "rmse",
+            "r2",
+            "spearman",
+            "within_player_spearman",
+            "exact",
+            "within_1",
+            "player_mae",
+        ]
         print(res[cols].to_string(index=False, float_format=lambda v: f"{v:.3f}"))
     print(f"\nsummary: {out / 'summary.md'}")
     return 0

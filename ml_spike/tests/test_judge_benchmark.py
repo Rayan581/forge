@@ -20,8 +20,14 @@ def smoke(tmp_path_factory):
     cfg = load_config(BENCH_DIR / "smoke_config.json")
     cfg["data"]["sources"] = [str(csv)]
     cfg["data"]["reserved_players"] = ["smoke_player_05"]
-    cfg.update(models=FAST_MODELS, bootstrap=20, group_kfold_k=3, group_kfold_repeats=1,
-               out_dir=str(tmp / "out"), shap_models=["lightgbm_small", "random_forest"])
+    cfg.update(
+        models=FAST_MODELS,
+        bootstrap=20,
+        group_kfold_k=3,
+        group_kfold_repeats=1,
+        out_dir=str(tmp / "out"),
+        shap_models=["lightgbm_small", "random_forest"],
+    )
     path = tmp / "cfg.json"
     path.write_text(json.dumps({k: v for k, v in cfg.items() if not k.startswith("_")}))
     return path, tmp / "out"
@@ -54,6 +60,8 @@ def test_shap_step_is_additive_and_explain_compatible(smoke):
     assert (out / "shap" / "agreement.md").exists()
     from ml_spike.judge import explain
 
-    booster, meta = explain.load_judge(out / "shap" / "lightgbm_small" / "judge_model.txt",
-                                       out / "shap" / "lightgbm_small" / "judge_model.json")
+    booster, meta = explain.load_judge(
+        out / "shap" / "lightgbm_small" / "judge_model.txt",
+        out / "shap" / "lightgbm_small" / "judge_model.json",
+    )
     assert meta["target_mode"] == "rating" and booster.num_feature() == 18

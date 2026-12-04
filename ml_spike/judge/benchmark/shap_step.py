@@ -145,7 +145,9 @@ def run(cfg: Dict, names: List[str], sources: Optional[List[str]] = None) -> pd.
         gap = float(np.max(np.abs(np.clip(raw, 0, 1) - model.predict(X_ev, data.df.iloc[ev]))))
         print(f"[shap] {name}: expected {expected:.3f}, max additivity gap {gap:.2e} -> {out}")
         if isinstance(model, M.LightGBM):
-            save_explain_compatible(model, data.df.iloc[tr], data.y[tr], expected, out, data.sources)
+            save_explain_compatible(
+                model, data.df.iloc[tr], data.y[tr], expected, out, data.sources
+            )
         table[name] = mean_abs
     if not table:
         print("[shap] no tree model ran")

@@ -25,9 +25,10 @@ python ml_spike/analysis/export_telemetry.py ml_spike/telemetry_data/forge_telem
 ```
 ```python
 from ml_spike.telemetry_data.telemetry_db import TelemetryDatabase
+
 db = TelemetryDatabase()
-db.sync_from_game_db()                # idempotent; re-syncing updates rows
-data = db.get_judge_training_data()   # features/targets; rows with missing params are skipped
+db.sync_from_game_db()  # idempotent; re-syncing updates rows
+data = db.get_judge_training_data()  # features/targets; rows with missing params are skipped
 ```
 
 ## Rules

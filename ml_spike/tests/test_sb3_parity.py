@@ -16,7 +16,7 @@ import pytest
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 MODEL_PATH = os.path.join(REPO_ROOT, "ml_spike", "ppo_difficulty_model.zip")
-POLICY_PATH = os.path.join(REPO_ROOT, "godot_prototype", "ai", "policy_weights.json")
+POLICY_PATH = os.path.join(REPO_ROOT, "godot_prototype", "ai", "policy_weights_v3.json")
 
 sb3 = pytest.importorskip("stable_baselines3")
 

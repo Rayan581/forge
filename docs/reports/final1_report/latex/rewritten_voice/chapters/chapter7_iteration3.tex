@@ -1,0 +1,283 @@
+\chapter{Iteration 3: Design and Implementation (Final-1)}
+\label{chap:iter3}
+
+This chapter documents the work done after the Mid-1 evaluation (15 October 2026) up to the Final-1 report (Weeks 11--16). It follows the same structure as Chapter~\ref{chap:iter1}. Every feature listed as \emph{Implemented} below exists in the build that will be demonstrated (Godot 4.7.2, game version 0.9.0), and each has at least one automated test.
+
+\section{Iteration Objectives}
+Iteration 3 had five objectives, taken from the committee directives (Appendix~\ref{app:form10}), the Mid-1 results and the supervisor meetings of 16 Oct, 18 Nov, 25 Nov and 30 Nov 2026:
+\begin{enumerate}
+    \item \textbf{Learn the Judge from player data} instead of hand-set weights (directive 8), and explain it.
+    \item \textbf{Replace the hand-written simulated player} with a player model fitted to real telemetry (MLP1), and retrain PPO against it.
+    \item \textbf{Measure FORGE against non-adaptive baselines} (directive 9): a BSP generator and the static $+8\%$ ramp, plus layout-variety metrics.
+    \item \textbf{Grow the game for playtesting:} five enemy archetypes, SQLite telemetry, consent and post-floor ratings, a tutorial, and a run goal (final boss).
+    \item \textbf{Collect real playtest data:} 6 players, 32 sessions and 179 recorded floors, of which 175 were rated (data cut of 1 Dec 2026).
+\end{enumerate}
+
+\section{Final-1 Status at a Glance}
+Table~\ref{tab:final1_status} gives the status of every item committed for Final-1. ``Implemented'' means the code exists, is in the demo build and has an automated test. ``Partly'' means the item works but does not yet meet its own acceptance check. ``Moved'' means it was formally moved to FYP-2 (Section~\ref{sec:iter3_deviations}).
+
+\begin{table}[!htbp]
+\centering
+\caption{Final-1 scope: implemented, partly done and moved to FYP-2}
+\label{tab:final1_status}
+\scriptsize
+\begin{tabular}{p{0.24\textwidth}p{0.11\textwidth}p{0.45\textwidth}p{0.11\textwidth}}
+\toprule
+\textbf{Item} & \textbf{Status} & \textbf{What exists / what is left} & \textbf{Test} \\
+\midrule
+Five enemy archetypes + 8-D action & \stdone & Brute, Skirmisher, Swarmer added; mix set by $a_7$ (Eq.~\ref{eq:mix}) & 3 Godot tests \\
+SQLite telemetry & \stdone & Schema with migrations, \texttt{v\_corpus} view, JSON fallback & 3 Godot tests \\
+Per-run consent, 1--5 rating, pause, playtest build & \stdone & Consent asked after every Play (supervisor, 18 Nov); ``don't ask again this run'' box & \texttt{test\_playtest\_flow} \\
+Tutorial floor & \stdone & 4 fixed rooms (move, attack, dodge, exit), skip portal, never recorded & \texttt{test\_playtest\_flow} \\
+Apex Trial and exit-room champion & \stdone & Bonus calibration floor after a clean Floor 5; champion on floors scoring $\geq 60$ & \texttt{test\_apex\_and\_leash} \\
+Final boss run goal & \stdone & Two adaptive floors in a row with score $\geq 65$ summon a boss floor; victory screen & 3 Godot tests \\
+Player model MLP1 & \stdone & Grey-box mixture network on 6 real players; validated by player & pytest \\
+Judge (learned, explained) & \stdone & Ridge on 165 rated floors, in the game (\texttt{JudgeModel.gd}); exact per-feature contributions & \texttt{test\_judge\_model} + pytest \\
+Calibrated simulator (sim-v4) & \stdone & MLP1 outcomes + Judge reward term + out-of-range penalty & pytest \\
+PPO retrained on sim-v4 (Pilot 2) & \stdone & Shipped policy; passes the exploit check & pytest \\
+Further retrains on the ridge Judge (1 Dec) & Partly & Three variants pass the exploit check but adapt less than Pilot 2; not shipped & compare tables \\
+Policy SHAP & \stdone{} (offline) & Exact Shapley values over the 8 inputs; heatmap & pytest \\
+BSP baseline generator & \stdone & In game (\texttt{BSPGenerator.gd}) and Python (\texttt{ml/layouts.py}) & 2 Godot tests \\
+Baseline comparison + layout variety & \stdone{} (simulated) & FORGE vs BSP vs static $+8\%$ in two simulators (Section~\ref{sec:baseline_results}) & pipeline stage 6 \\
+User study with players (UAT) & Moved & Protocol in Chapter~\ref{chap:fyp2}; needs ethics check and 10+ participants & --- \\
+Visual environment change & Moved & Supervisor suggestion of 30 Nov; scheduled for FYP-2 & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Against the scope committed in the proposal and the Mid-1 plan, 14 of 16 Final-1 items are implemented and one is partly done. This is above the 60\% that the handbook expects at this gate.
+
+\section{Selected Use Cases and Features}
+Iteration 3 extends UC-01 (adaptive session: now five archetypes, SQLite logging, Apex Trial and final boss), UC-02 (combat: three new archetypes, champion and boss) and UC-03 (Defense Overlay: live mix, Judge stars and drivers, baseline toggles, boss shortcut), and adds UC-04 (consent and floor rating) and UC-05 (tutorial). The requirements behind them are FR-09 to FR-15 in Chapter~\ref{chap:reqs}.
+
+\section{Design}
+The game-side design is in Chapter~\ref{chap:design}: the 8-D action and archetype mix (Equation~\ref{eq:mix}), the SQLite schema (Figure~\ref{fig:erd}), the enemy archetypes (Table~\ref{tab:archetypes}) and the updated session activity (Figure~\ref{fig:activity_session}). The ML-side design is the pipeline in Section~\ref{sec:revised_arch} (Figure~\ref{fig:revised_arch}).
+
+\section{Completed Features}
+\label{sec:iter3_features}
+
+\subsection{Five Enemy Archetypes and the 8th Action}
+The Heavy Brute (ground slam with a wind-up circle, \texttt{SlamShockwave.gd}), the Agile Skirmisher (orbit, aim line, lunge) and the Swarmer (packs of three) were added to the Crawler and Pyromancer (Table~\ref{tab:archetypes}). Each spawn slot samples its type from the floor's mix, which the policy sets through its 8th output, archetype complexity (Equation~\ref{eq:mix}). The archetype order is shared with Python and must not change.
+
+\subsection{Art, Animation and Map Generation}
+\begin{itemize}
+    \item Downloaded pixel-art packs replace the script-made sprites: a skeleton for the player and the Crawler, a priest for the Pyromancer, and CC0 0x72 art for the three new enemies, built into animations by \texttt{tools/build\_sprite\_frames.py}. Licences are listed in Table~\ref{tab:dependencies}.
+    \item Rooms have their own sizes, and the exit room is placed at the maximum BFS door depth from the start, so it is never next to the start room.
+\end{itemize}
+
+\subsection{SQLite Telemetry}
+Telemetry now goes to SQLite instead of a flat JSON file (\texttt{user://forge\_telemetry.db}, Section~\ref{sec:sqlite_schema_sec}). Every floor is one row with its outcomes, all settings, the observation and action vectors, frame times and the rating. \texttt{ml\_spike/telemetry\_data/telemetry\_db.py} merges the databases that testers send and builds the training corpus through the \texttt{v\_corpus} view. If the godot-sqlite plugin is missing, the game falls back to JSON.
+
+\subsection{Playtest Features: Consent, Rating, Tutorial}
+\begin{itemize}
+    \item \textbf{Consent per run.} Following the supervisor's request of 18 Nov, a consent screen (\texttt{ui/ConsentScreen.gd}) appears after every press of Play. ``Record'' turns on telemetry and the rating for that run only; ``Don't record'' stores nothing. The screen lists what is and is never recorded.
+    \item \textbf{Floor rating.} After each recorded floor, \texttt{ui/FloorRating.gd} asks ``How hard did that floor feel?'' on a 1--5 scale, with a ``Don't ask again this run'' box.
+    \item \textbf{Tutorial.} \texttt{TutorialLevel.gd} builds a fixed four-room floor before Floor 1: move, attack two weak Crawlers, dodge a spike strip and a Pyromancer's fireballs, then exit. Enemy stats are fixed (health 50, damage 5); a skip portal sits in the start room; nothing is recorded.
+    \item \textbf{Playtest build.} Version 0.9.0 for Windows hides the Defense Overlay and all developer keys. Tester instructions are in \texttt{PLAYTEST.md}.
+\end{itemize}
+
+\subsection{Apex Trial, Champion and Final Boss}
+\begin{itemize}
+    \item \textbf{Apex Trial.} Floor 5 of calibration tops out at a score of 68/100, so no player was ever measured on the hardest settings. A clean Floor 5 (no death, less than one health bar lost) now unlocks an optional sixth calibration floor (score about 86). It is data only: the cold start still uses floors 1--5.
+    \item \textbf{Champion and enemy count.} Adaptive floors scoring 60 or more get a buffed Brute champion in the exit room, and the enemy count rises linearly from $\times1.0$ at score 40 to $\times1.3$ at 70 (\texttt{adaptive\_count\_scale}).
+    \item \textbf{Final boss (supervisor, 30 Nov).} The run now has a goal. After two cleared adaptive floors in a row with a score of 65 or more, the next floor is a three-room boss floor. The boss is a Brute with $\times2.5$ health, $\times1.25$ damage and $\times1.6$ size on top of the Brute multipliers, using the Apex three-phase AI. Beating it shows a victory screen. The boss floor makes no PPO step, writes no floor row and asks no rating, so the policy, training data and Judge are unaffected. All constants are in \texttt{DifficultyManager.gd}. The threshold of 65 was chosen because the 30 Nov playtest floors peaked at 63--68.
+\end{itemize}
+
+\subsection{Player Model MLP1}
+\label{sec:mlp1_impl}
+\texttt{ml/player\_model.py} implements MLP1 as a grey-box model: the sim-v3 formulas give a base prediction, and a small network learns a correction from real telemetry. Given a floor's settings, a skill estimate and the previous floors, it outputs a \emph{distribution} (a mixture) over time, deaths and damage, so that the simulated player stays random and PPO cannot overfit one response. A monotonicity check makes sure harder settings never improve the predicted outcome. Validation is always split by player. Results are in Section~\ref{sec:mlp1_results}.
+
+\subsection{Learned Judge: from LightGBM to Ridge}
+\label{sec:judge_impl}
+The first Judge (16 Nov) was LightGBM with TreeSHAP~\cite{lundberg2020local}. It was trained on 30,199 synthetic floors because only one real player existed. Once six players had rated 150 floors, we benchmarked 17 models with leave-one-player-out validation (\texttt{ml\_spike/judge/benchmark}). Ridge and ordinal regression came first (MAE 0.112 and 0.111 on the 0--1 scale), ahead of the calibrated old formula (0.120) and LightGBM with the Judge settings (0.150) (Table~\ref{tab:judge_bench}). We shipped ridge for three reasons. It ties for first, it is one weighted sum that is easy to export and to compute in GDScript, and its SHAP values are exact (weight $\times$ standardised value).
+
+\begin{itemize}
+    \item \textbf{Training:} \texttt{ml\_spike/judge/ridge\_judge.py} fits ridge ($\alpha = 3.16$) on all rated floors (165 floors, 6 players, data of 1 Dec) and writes \texttt{godot\_prototype/ai/judge\_ridge.json}.
+    \item \textbf{In the game:} \texttt{JudgeModel.gd} standardises the inputs, predicts the rating ($\text{stars} = 1 + 4 \times \text{value}$) and returns the top drivers with signed star values. The Defense Overlay and the floor splash show them. A test checks the GDScript output against Python to $10^{-6}$.
+    \item \textbf{Fallback:} if the file is missing, the game uses the old formula rescaled to the rating scale, $\text{clip}(1.3008\,S/100 - 0.0546, 0, 1)$.
+    \item \textbf{Input cap:} the previous-floor death count is capped at 3.5, the top of the training data. Without the cap, a floor after 10 deaths was shown as 4.3 stars (defect DEF-13).
+\end{itemize}
+
+\subsection{Calibrated Simulator (sim-v4) and the Shipped Policy (Pilot 2)}
+\label{sec:pilot2}
+\texttt{ml/sim\_v2.py} is the calibrated simulator (``sim-v4''). For each floor, MLP1 samples what the simulated player does with the chosen settings (time, deaths, damage), and the Judge predicts how hard the player will \emph{say} the floor was. \texttt{ml/pipeline.py} runs the seven stages in order (player model, Judge, simulator, PPO, Policy SHAP, baselines, report), each writing to \texttt{ml/runs/<run>/} and a manifest.
+
+\paragraph{The final reward, term by term.} The Mid-1 feedback said that the reward function needed improvement and was not well understood. The reward the shipped policy was trained with (Pilot 2, \texttt{ml/configs/pilot2.json}) is much simpler than the sim-v3 reward of Equation~\ref{eq:reward_function}: the hand-written terms that relied on the simulated player's hidden traits (rooms, mix, hit severity, healing cover, damage flow) are switched off, and a learned term from the players' own ratings now leads. Per floor $t$:
+\begin{equation}
+\begin{aligned}
+R_t = {} & \underbrace{0.3\left(1 - \min\!\left(2, \tfrac{|\bar t_{room} - 7.5|}{7.5}\right)\right)}_{\text{pace}}
+\;\underbrace{-\,1.0\,n_{deaths} - 0.3\,[\text{too easy}] - 0.4\,[n_{deaths} \ge 2]}_{\text{deaths}} \\
+& \underbrace{-\,3.0\max\!\left(0,\,|\hat r_t - r^{*}(\text{skill})| - 0.05\right)}_{\text{Judge: felt difficulty}}
+\;\underbrace{-\,0.5\,\text{OOD}_t}_{\text{stay in known settings}}
+\;\underbrace{-\,0.05\,\overline{a_t^2} - 0.25\,\overline{|a_t - a_{t-1}|}}_{\text{balance and smoothness}}
+\end{aligned}
+\label{eq:reward_v4}
+\end{equation}
+\begin{itemize}
+    \item \textbf{Judge term (weight 3.0, the largest).} $\hat r_t$ is the Judge's predicted rating for this floor, scaled to $0$--$1$ ($(\text{stars}-1)/4$). The target is $r^{*} = 0.625 + 0.5(\text{skill} - 0.5)$: 3.5 stars for an average player, up to 4.5 stars for the strongest and 2.5 for the weakest. Inside a tolerance of $\pm 0.05$ (about $\pm 0.2$ stars) there is no penalty. This is the term that makes the policy aim at the difficulty players report, instead of a formula we chose.
+    \item \textbf{Deaths (weight 1.0).} Each death costs 1; a floor with two or more deaths costs an extra 0.4. A floor with no deaths cleared at under half the target pace costs 0.3 (``too easy'').
+    \item \textbf{Pace (weight 0.3).} The best value is at 7.5\,s per room. It is judged per room, so adding rooms cannot fix the pace (the first reward-hacking case, Section~\ref{sec:reward_history}).
+    \item \textbf{Out-of-distribution penalty (0.5).} $\text{OOD}_t$ is the share of settings outside the range seen in recorded floors. The Judge and MLP1 can only be trusted inside that range, so this term stops PPO from searching where the models are guessing.
+    \item \textbf{Balance and smoothness (0.05, 0.25).} Small penalties for extreme settings and for large jumps between floors, so changes stay gradual.
+\end{itemize}
+\textbf{Worked example.} An average player (skill $0.5$) clears a 6-room floor in 48\,s (8\,s per room) with no deaths; the Judge predicts 3.3 stars ($\hat r = 0.575$) and all settings are in range, with a small change from the last floor ($\overline{|a_t - a_{t-1}|} = 0.08$, $\overline{a^2} = 0.2$). Then pace $= 0.3(1 - 0.067) = 0.28$, deaths $= 0$, Judge $= -3.0\max(0, 0.05 - 0.05) = 0$, OOD $= 0$, balance and smoothness $= -0.01 - 0.02$, so $R_t = 0.25$. If the same player had died twice, the death term alone would be $-2.4$, which is why the policy lowers difficulty after deaths.
+
+\textbf{How the weights were chosen.} The Judge weight and its skill slope were picked in 250k-step trials (slope 0, 0.5 and 0.8; \texttt{ml/runs/tel1127\_pilot2\_smoke}); 0.5 gave the clearest separation between weak and strong players without failing the exploit check. Because the reward contains a learned model, PPO may find settings where the Judge is wrong in its favour. Before any policy can go into the game, an \emph{exploit check} (\texttt{ml/ppo\_train.py}) must pass: the Judge must agree with the simulated outcome within $\max(2\,\text{MAE}, \text{MAE} + 0.05)$, at most 10\% of settings may be out of range, and at most 30\% of actions may sit at the edge of the box.
+
+The policy in the game is \textbf{Pilot 2} (27 Nov, 2 seeds $\times$ 1M steps, \texttt{ml/runs/tel1127\_pilot2}). Its weights file is byte-identical to the run's export. It passed the exploit check (gap 0.129 against a limit of 0.249) and is compared with the baselines in Section~\ref{sec:baseline_results}.
+
+\subsection{Retraining Experiments on the Ridge Judge (1 Dec)}
+\label{sec:retrain_experiments}
+After the 30 Nov Apex playtest (one more session, 15 rated floors), we retrained MLP1 and the ridge Judge and ran three PPO variants. None replaced Pilot 2 (Table~\ref{tab:retrain}).
+\begin{enumerate}
+    \item \textbf{Plain retrain.} It \emph{failed} the exploit check: PPO found settings that the Judge rates hard (0.65) but that the simulated player finds easy (0.27). This is reward hacking against the Judge.
+    \item \textbf{Grounded retrain.} We added a grounding penalty, $3.0\max(0, |D_{judge} - D_{sim}| - 0.10)$, which punishes floors the Judge and the simulated outcome disagree on. The gap fell from 0.246 (fail) to 0.117 (pass), but the policy became flat: weak, medium and strong players all got scores of 27--33.
+    \item \textbf{SHAP-weighted retrain (300k-step trials).} Difficulty weights were set from the ridge Judge's SHAP values (negative weights held at zero), the time input was changed to time per room, death and damage penalties were raised, and a ``step up after a clean floor, down after a death'' term was added. Both trials pass the exploit check and never raise difficulty after a death, but they also barely raise it after a clean floor. The full 1M-step training was postponed.
+\end{enumerate}
+
+\begin{table}[!htbp]
+\centering
+\caption{Shipped policy (Pilot 2) vs the 1 Dec retrains (sim-v4, 60 paired players)}
+\label{tab:retrain}
+\scriptsize
+\begin{tabular}{p{0.33\textwidth}p{0.12\textwidth}p{0.12\textwidth}p{0.12\textwidth}p{0.14\textwidth}}
+\toprule
+\textbf{Measure} & \textbf{Pilot 2 (shipped)} & \textbf{Plain} & \textbf{Grounded} & \textbf{SHAP trial} \\
+\midrule
+Clean play, score on floors 6$\rightarrow$13 & 59$\rightarrow$79 & 44$\rightarrow$58 & 46$\rightarrow$39 & 49$\rightarrow$45 \\
+Score for weak / mid / strong players & 34 / 45 / 58 & 27 / 37 / 46 & 27 / 30 / 33 & 34 / 37 / 39 \\
+Deaths per floor & 0.35 & 0.13 & 0.12 & 0.14 \\
+Pace error, physics simulator & 0.178 & 0.249 & 0.317 & 0.287 \\
+Judge gap (limit about 0.23) & 0.163 & 0.246 (fail) & 0.117 & 0.119 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{What we learned.} A Judge trained on 165 floors from 6 players is weak enough for PPO to exploit. When we force PPO to agree with both the Judge and the simulated player, most of the adaptation disappears. This is the main open research problem for FYP-2 (Chapter~\ref{chap:fyp2}). Pilot 2 was also re-checked against the new ridge Judge and still passes the exploit check (gap 0.163), so the demo keeps it.
+
+\subsection{Policy SHAP}
+\texttt{ml/policy\_shap.py} computes exact Shapley values~\cite{lundberg2017unified} of the PPO actor's deterministic output over its 8 inputs ($2^8 = 256$ subsets per output), with a background set of recorded observations. It shows which observation drives each setting (Figure~\ref{fig:policy_shap}). For Pilot 2, the previous floor's time drives enemy health and aggro, damage taken drives hazards and scarcity, and the current enemy health drives the rest. Policy SHAP runs offline; showing it in the game is planned for FYP-2.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{ThesisFigs/fig_policy_shap_heatmap.png}
+\caption[Policy SHAP of the shipped policy]{Policy SHAP of the shipped policy (Pilot 2): mean $|$SHAP$|$ of each observation (columns) for each output setting (rows).}
+\label{fig:policy_shap}
+\end{figure}
+
+\subsection{BSP Baseline Generator}
+\label{sec:bsp_plan}
+\texttt{BSPGenerator.gd} recursively splits a rectangle (split ratio 0.35--0.65, minimum leaf size, depth limit), places one room per leaf and joins sibling leaves bottom-up, so the room graph is always connected. It returns the same \texttt{RoomData} dictionary as \texttt{DungeonGenerator.gd}, so rooms, the minimap and spawning work unchanged. The start is in one leaf and the exit in the farthest leaf by graph distance. Difficulty is fixed at the Intermediate preset with no PPO and no calibration. The mode is chosen with \texttt{generator\_mode} (\texttt{forge}, \texttt{static}, \texttt{bsp}) from the Defense Overlay or the command line, and recorded per session. \texttt{ml/layouts.py} has the same generator in Python for the offline comparison.
+
+\section{Technical Implementation Details}
+\label{sec:repro}
+\subsection{Setup and Reproduction}
+\begin{enumerate}
+    \item \textbf{Game:} install Godot 4.7.2 (standard, not .NET). Open \texttt{godot\_prototype/project.godot}. The godot-sqlite add-on (v4.9) is vendored under \texttt{addons/}. Press F5 for the dev build; export with the \texttt{Windows Desktop} preset for the playtest build.
+    \item \textbf{Python:} Python 3.12; \texttt{python -m venv .venv} then \texttt{pip install -r ml\_spike/requirements.txt} (Stable-Baselines3, Gymnasium, PyTorch CPU, scikit-learn, LightGBM, SHAP, pandas, NumPy).
+    \item \textbf{Tests:} \texttt{python -m pytest ml\_spike/tests ml/tests -q}; each Godot test with \texttt{godot --headless --path godot\_prototype --script res://tests/<name>.gd}. CI runs both on every push (\texttt{.github/workflows/ci.yml}).
+    \item \textbf{Judge:} \texttt{python -m ml\_spike.judge.ridge\_judge} (writes the game's \texttt{ai/judge\_ridge.json}).
+    \item \textbf{Full ML pipeline:} \texttt{python -m ml.pipeline all --config ml/configs/ridge\_judge.json}; stage by stage with \texttt{player}, \texttt{judge}, \texttt{sim}, \texttt{ppo}, \texttt{policy-shap}, \texttt{baselines}, \texttt{report}. A 1M-step PPO run with 2 seeds takes about 40 minutes on the team laptop (CPU).
+    \item \textbf{Shipping a policy:} copy \texttt{ml/runs/<run>/4\_ppo/policy\_weights.json} to \texttt{godot\_prototype/ai/} only if the run's exploit check passed.
+\end{enumerate}
+
+\subsection{Main Files}
+\begin{table}[!htbp]
+\centering
+\caption{Main files added or changed in Iteration 3}
+\label{tab:iter3_files}
+\scriptsize
+\begin{tabular}{p{0.36\textwidth}p{0.56\textwidth}}
+\toprule
+\textbf{File} & \textbf{Role} \\
+\midrule
+\texttt{scripts/Main.gd} & Run flow: consent, tutorial, calibration, PPO step, rating, Apex Trial, final boss \\
+\texttt{scripts/DifficultyManager.gd} & Settings, ranges, calibration floors, archetype mix, baselines, Judge glue, boss rules \\
+\texttt{scripts/JudgeModel.gd} & Ridge Judge in GDScript: standardise, predict, contributions \\
+\texttt{scripts/TutorialLevel.gd}, \texttt{ui/VictoryScreen.gd} & Tutorial floor; victory screen after the boss \\
+\texttt{scripts/BSPGenerator.gd} & BSP baseline layout \\
+\texttt{scripts/ui/ConsentScreen.gd}, \texttt{FloorRating.gd}, \texttt{PauseMenu.gd} & Playtest UI \\
+\texttt{telemetry/schema.sql}, \texttt{SqliteBackend.gd}, \texttt{JsonBackend.gd} & Telemetry storage \\
+\texttt{ml/pipeline.py}, \texttt{config.py}, \texttt{configs/*.json} & Seven-stage ML pipeline and its settings \\
+\texttt{ml/player\_model.py}, \texttt{sim\_v2.py}, \texttt{ppo\_train.py} & MLP1, calibrated simulator, PPO and exploit check \\
+\texttt{ml/policy\_shap.py}, \texttt{layouts.py}, \texttt{compare.py} & Policy SHAP, BSP and layout metrics, baseline comparison \\
+\texttt{ml\_spike/judge/ridge\_judge.py}, \texttt{benchmark/} & Shipped Judge; 17-model benchmark \\
+\texttt{FORGE\_Code\_Map.md} & Every formula with its file, line and source (literature or ours) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Design Insight Report (example output)}
+The Judge's contributions are turned into a sentence per floor. An example from the Pilot 2 run (LightGBM Judge):
+\begin{lstlisting}[caption={Design Insight Report for two recorded floors}, label={lst:insight}]
+Floor 5 (calibration): predicted difficulty 0.59 (average floor 0.34, +0.25).
+  Harder than average mostly because enemy health was high (90) (+0.08),
+  damage taken on the previous floor was high (103% of max HP) (+0.04)
+  and enemy damage was moderate (30) (+0.03).
+  Actual: measured 0.77, player rating 5/5 (= 1.00).
+
+Floor 6 (adaptive): predicted difficulty 0.25 (average floor 0.34, -0.09).
+  Easier than average mostly because enemy health was low (20) (-0.09)
+  and enemy damage was low (14) (-0.04).
+  Actual: measured 0.19, player rating 3/5 (= 0.50).
+\end{lstlisting}
+
+\section{Algorithms and Technical Decisions}
+
+\subsection{Reward-Hacking History}
+\label{sec:reward_history}
+\begin{enumerate}
+    \item \textbf{First reward (before Mid-1):} it compared total floor time with a fixed 45\,s target. For a fast player the agent could hit the target by changing the room count instead of the combat difficulty. \textbf{Fix:} pace is judged per room ($t_{room} = T / n_{rooms}$, target 7.5\,s) and room count has its own term.
+    \item \textbf{Mid-1:} the policy kept enemy damage at its minimum and speed at its maximum for everyone, a flaw of the simulator. Simulators v2 and v3 fixed it.
+    \item \textbf{Final-1:} PPO exploited the ridge Judge (Section~\ref{sec:retrain_experiments}); the exploit check caught it before anything reached the game.
+\end{enumerate}
+
+\subsection{Why Ridge and Not LightGBM}
+With 6 players, a tree ensemble overfits: LightGBM with the original settings had the worst error of all trained models (0.150) and lost to ridge in 99\% of player-bootstrap resamples. Ridge is also exactly explainable and runs in 22 multiply-adds in GDScript. Its weights are not causal: hazard density gets a negative weight because it moves with enemy damage (correlation 0.74), and the archetype shares partly encode which calibration floor the player is on. We report the weights as predictive, not as effects.
+
+\subsection{Why Keep the Old 0--100 Score}
+The game rules (enemy count, champion, calibration labels, the boss threshold) were tuned on the old hand-weighted score, and the Judge uses it as an input. Changing it would change the game and the model's input together, so it stays, and the Judge is shown next to it (``3.1/5 · score 52/100'').
+
+\section{Tools, Frameworks and Technologies}
+\begin{table}[!htbp]
+\centering
+\caption{Technology stack at Final-1}
+\label{tab:tech_stack3}
+\small
+\begin{tabular}{p{0.25\textwidth}p{0.30\textwidth}p{0.37\textwidth}}
+\toprule
+\textbf{Area} & \textbf{Technology} & \textbf{Use} \\
+\midrule
+Game engine & Godot 4.7.2, GDScript & Game, GDScript forward pass, Judge \\
+Database & SQLite via godot-sqlite v4.9 & Telemetry \\
+RL training & Python 3.12, Stable-Baselines3, Gymnasium, PyTorch (CPU) & Simulators, MLP1, PPO \\
+Judge & scikit-learn (ridge, benchmark), LightGBM, SHAP & Judge, explanations \\
+CI & GitHub Actions, ruff 0.4.10, pytest & Lint, tests, headless Godot \\
+Art & Pixel-art packs, CC0 0x72 sprites & Characters, enemies, tiles \\
+Assistance & Claude (Anthropic) & Disclosed in Appendix~\ref{app:form13} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Demonstration Evidence}
+The Final-1 demo (10 Dec) follows this script; the report claims nothing the script does not show.
+\begin{enumerate}
+    \item \textbf{Playtest build:} Play, consent screen, tutorial (skip portal shown), calibration floors 1--5 with a rating after each.
+    \item \textbf{Dev build, adaptive floors:} the Defense Overlay shows the PPO action, the archetype mix and the Judge's stars and top drivers after each floor.
+    \item \textbf{Run goal:} two strong floors raise the score above 65 and the boss floor appears (the overlay's boss shortcut is used if time is short).
+    \item \textbf{Baselines:} switch to static $+8\%$ and BSP in the overlay.
+    \item \textbf{Offline:} the baseline comparison (Figure~\ref{fig:baseline_comparison}), Judge benchmark (Table~\ref{tab:judge_bench}) and Policy SHAP (Figure~\ref{fig:policy_shap}).
+    \item \textbf{Tests:} one headless Godot test and the pytest suite run live.
+\end{enumerate}
+
+\section{Deviations from the Iteration 3 Plan}
+\label{sec:iter3_deviations}
+\begin{itemize}
+    \item \textbf{Judge model:} LightGBM was planned; ridge is shipped because it won the benchmark on real players.
+    \item \textbf{Retrained policy:} the planned retrain on the ridge Judge was done but not shipped (Section~\ref{sec:retrain_experiments}).
+    \item \textbf{Added on supervisor request:} per-run consent (18 Nov), final boss goal and the formula map (30 Nov).
+    \item \textbf{Moved to FYP-2:} the user study, the visual environment change, and Policy SHAP in the game.
+\end{itemize}
+
+\section{Iteration Outcome}
+The game is now complete enough for a user study: five archetypes, SQLite telemetry with consent, a tutorial, a run goal and two baselines. The full ML pipeline of the revised architecture runs end to end on real data: MLP1, a learned and explained Judge in the game, a calibrated simulator, a retrained policy that passes the exploit check, Policy SHAP and a simulated comparison against BSP and static baselines. The main open problem is that the Judge, trained on six players, is too weak to train a better policy than Pilot 2; FYP-2 addresses this with more players.

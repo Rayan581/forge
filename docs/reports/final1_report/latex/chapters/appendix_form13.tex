@@ -1,0 +1,56 @@
+\chapter{External Tool, API and GenAI Disclosure Sheet (Form \#13)}
+\label{app:form13}
+
+This is the project's Form 13, updated for the Final-1 evaluation. It records which tools and models were used, in which part of the work, whether the use was \emph{support}, \emph{core-assist} or \emph{core-replacement}, what the team added beyond the tool, and how the output was checked. It is not a prompt journal; the individual AI-log entries are kept in the project's AI usage log (\texttt{AI Logs/AI logs.xlsx}, entries AI-001 and AI-002 and the Final-1 session entries to be added before the evaluation).
+
+{\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{longtable}{p{0.15\textwidth}p{0.17\textwidth}p{0.09\textwidth}p{0.27\textwidth}p{0.23\textwidth}}
+\caption{External tool, API and GenAI disclosure (Form \#13)}\label{tab:form13}\\
+\toprule
+\textbf{Tool / API / model / template used} & \textbf{Used in which part?} & \textbf{Category} & \textbf{Student contribution beyond the tool} & \textbf{Validation / risk control} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Tool / API / model / template used} & \textbf{Used in which part?} & \textbf{Category} & \textbf{Student contribution beyond the tool} & \textbf{Validation / risk control} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+Godot Engine 4.7.2 (MIT) & Game engine, GDScript runtime & Support & All game code, scenes and rules; the pure-GDScript network forward pass & 23 headless test scripts in CI; one engine version used everywhere \\
+\midrule
+godot-sqlite 4.9 (MIT) & Telemetry storage & Support & Schema, migrations, queries, consent and rating storage & Real-SQLite test; JSON fallback if the plugin is missing \\
+\midrule
+Stable-Baselines3, PyTorch, Gymnasium (MIT, BSD, MIT) & PPO training and exported policy & Support & The environments (simulators v3 and v4), reward, exploit check, export to GDScript & GDScript output compared with SB3 (difference below $10^{-5}$); validation set; exploit check \\
+\midrule
+scikit-learn, LightGBM, SHAP, NumPy, pandas, SciPy (BSD, MIT) & Judge benchmark, MLP1 data handling, explanations & Support & Choice of 16 compared models, player-held-out protocol, Judge features and cap, Policy SHAP over $2^8$ subsets & Player bootstrap intervals; GDScript Judge equals Python to $10^{-6}$ \\
+\midrule
+GitHub Actions (CI) & Lint, tests, export smoke test & Support & Workflows adapted to the project; tests written by the team & CI runs on every push \\
+\midrule
+2D Pixel Dungeon Asset Pack, Enemy Animations Set (licence as supplied) & Art for the player, Crawler, Pyromancer, tiles, items & Support & Selection, cropping, frame strips and Godot resources (\texttt{tools/build\_sprite\_frames.py}) & Licence text was not re-checked; credits in \texttt{assets/sprites/CREDITS.md} \\
+\midrule
+0x72 DungeonTileset II (CC0) & Art for Brute, Skirmisher, Swarmer & Support & Strips built from single frames; no recolouring & Licence checked on the source page; credits in \texttt{enemies/CREDITS.md} \\
+\midrule
+Google Fonts: Cinzel, Inter (SIL OFL 1.1) & Interface text & Support & -- & Licence is open \\
+\midrule
+Antigravity (Gemini 3.7 Flash), 30 Aug 2026 & First Godot prototype for the proposal defense (log AI-001) & Core-assist & Debugging, requirements, concept and the whole later redesign; the prototype was reworked into the current game & Played and tested in Godot; defects found and fixed by the team \\
+\midrule
+Claude Sonnet 4.6 (Anthropic), 15 Oct 2026 & Audit and refactor of the CI workflows (log AI-002) & Core-assist & Reviewed the design, ran the checks, corrected checksums and paths (commits \texttt{7328844}, \texttt{9e3695d}) & CI runs; checksum logic checked \\
+\midrule
+Claude (Anthropic), Oct--Dec 2026 & Code and tests for archetypes, SQLite, simulators, consent and rating, Judge, ML pipeline, final boss, tutorial; experiment scripts and logs & Core-assist & Concept, requirements, architecture, success criteria and every experiment decision (what to run, what to ship, what to reject); reviewing and merging all changes; playtesting & Tests (23 Godot scripts, 204 pytest); exploit check; numbers in this report re-derived from run files; each member explains their modules to the supervisor \\
+\midrule
+Claude (Anthropic), Nov--Dec 2026 & Drafting and cross-checking this report against the code and run results & Support & Facts, results and claims were taken from the repository and run folders and reviewed by the team; final wording is the team's responsibility & Every number traced to a file; claims limited to what was measured \\
+\bottomrule
+\end{longtable}
+}
+
+\noindent\textbf{Student declaration.} We confirm that the above disclosure is accurate to the best of our knowledge. Hiding core tool, API or GenAI use may lead to mark deduction, re-defense, re-scoping or academic integrity action.
+
+\vspace{0.8cm}
+\noindent
+\begin{tabular}{p{0.34\textwidth}p{0.34\textwidth}p{0.22\textwidth}}
+\textbf{Member} & \textbf{Signature} & \textbf{Date} \\[0.4cm]
+\studentone & \rule{0.30\textwidth}{0.4pt} & 6 December 2026\\[0.9cm]
+\studenttwo & \rule{0.30\textwidth}{0.4pt} & 6 December 2026\\[0.9cm]
+\studentthree & \rule{0.30\textwidth}{0.4pt} & 6 December 2026\\
+\end{tabular}

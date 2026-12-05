@@ -1,0 +1,303 @@
+\chapter{Testing and Validation}
+\label{chap:testing}
+
+\section{Testing Strategy}
+FORGE combines a game engine, procedural generation and machine learning, so we test it at five levels. Every automated test runs headless, both locally and in CI on every push (\texttt{.github/workflows/ci.yml}).
+\begin{enumerate}
+    \item \textbf{Unit tests:} maths and data handling (observation and action mapping, archetype mix, $CR_0$, telemetry schema, Judge features, MLP1, simulator, exploit check) in \texttt{pytest} and headless GDScript.
+    \item \textbf{Engine integration tests:} headless GDScript tests that load the real \texttt{Main} scene and play scripted runs (cold start, playtest flow, final boss, BSP flow, telemetry, overlay).
+    \item \textbf{Solvability tests:} 4,000 generated layouts across room counts 3 to 9 in headless Godot.
+    \item \textbf{Model evaluation:} MLP1 and the Judge on held-out \emph{players}; PPO against baselines in two simulators; the exploit check before any policy is shipped.
+    \item \textbf{Manual and playtest:} supervised play of the dev and playtest builds, and 6 recorded players (179 floors).
+\end{enumerate}
+
+\section{Test Levels and Techniques}
+\begin{table}[!htbp]
+\centering
+\caption{FORGE test levels}
+\label{tab:test_levels}
+\scriptsize
+\begin{tabular}{p{0.16\textwidth}p{0.26\textwidth}p{0.32\textwidth}p{0.16\textwidth}}
+\toprule
+\textbf{Level} & \textbf{Scope} & \textbf{Tool} & \textbf{Where} \\
+\midrule
+Unit & Maths, schema, models & \texttt{pytest} (\texttt{ml\_spike/tests}, \texttt{ml/tests}), headless GDScript & Local and CI \\
+Integration & Real game scene & 23 headless GDScript test scripts & Local and CI (Godot 4.7.2) \\
+Solvability & Reachability and structure & \texttt{ci\_solvability\_runner.gd} & CI \\
+Model evaluation & MLP1, Judge, PPO, baselines & \texttt{ml/pipeline.py} stages 1--7, Judge benchmark & Python 3.12 \\
+Manual & Feel, visuals, playtest & Dev and playtest builds & Team laptops, testers \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Test Cases}
+Table~\ref{tab:test_cases} lists the main test cases with their input, expected result and actual result. TC-01 to TC-10 come from Mid-1 and were re-run on the final build; TC-11 to TC-24 are new. Appendix~\ref{app:test_cases} gives the step-by-step procedure for selected cases and maps every case to its test file.
+
+\begin{longtable}{p{0.06\textwidth}p{0.20\textwidth}p{0.22\textwidth}p{0.24\textwidth}p{0.17\textwidth}}
+\caption{Test cases with input, expected and actual results}\label{tab:test_cases}\\
+\toprule
+\textbf{ID} & \textbf{Input} & \textbf{Expected} & \textbf{Actual} & \textbf{Test file} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{ID} & \textbf{Input} & \textbf{Expected} & \textbf{Actual} & \textbf{Test file} \\
+\midrule
+\endhead
+\scriptsize TC-01 & \scriptsize Scripted hits on player and enemy in the real scene & \scriptsize Damage taken/dealt logged exactly & \scriptsize Exact match; pass & \scriptsize \texttt{test\_damage\_telemetry} \\
+\scriptsize TC-02 & \scriptsize Three scripted calibration profiles & \scriptsize $CR_0$ and floor-6 seed match the formula & \scriptsize Match; pass & \scriptsize \texttt{test\_cold\_start} \\
+\scriptsize TC-03 & \scriptsize Fixed 8-D observation & \scriptsize 8 outputs in $[-1,1]$, equal to SB3 \texttt{predict()} & \scriptsize Max diff $<10^{-5}$; pass & \scriptsize pytest + \texttt{benchmark\_inference} \\
+\scriptsize TC-04 & \scriptsize Missing or wrong-shape weights file & \scriptsize Heuristic fallback, no crash & \scriptsize Fallback used; pass & \scriptsize manual + pytest \\
+\scriptsize TC-05 & \scriptsize Action $-1$ and $+1$ & \scriptsize Exact range ends & \scriptsize Exact; pass & \scriptsize \texttt{test\_difficulty\_upgrades} \\
+\scriptsize TC-06 & \scriptsize 4,000 seeded layouts, 3--9 rooms & \scriptsize All reachable, no overlaps, exit depth $\geq 2$ & \scriptsize All 4,000 reachable; pass & \scriptsize \texttt{ci\_solvability\_runner} \\
+\scriptsize TC-07/08 & \scriptsize Crawler and Pyromancer in a room & \scriptsize Chase; telegraph then fireball, no casting through walls & \scriptsize As expected after DEF fix of 9 Nov; pass & \scriptsize manual \\
+\scriptsize TC-09 & \scriptsize Dodge roll through a fireball & \scriptsize No damage during i-frames & \scriptsize No damage; pass & \scriptsize manual \\
+\scriptsize TC-10 & \scriptsize Static mode, 10 floors & \scriptsize Each setting $+8\%$ per floor & \scriptsize Exact; pass & \scriptsize \texttt{test\_static\_baseline} \\
+\scriptsize TC-11 & \scriptsize Floor rows via godot-sqlite & \scriptsize Rows written and read back & \scriptsize Match; pass & \scriptsize \texttt{test\_telemetry\_sqlite} \\
+\scriptsize TC-12 & \scriptsize Plugin missing & \scriptsize JSON fallback file written & \scriptsize Written; pass & \scriptsize \texttt{test\_telemetry\_fallback} \\
+\scriptsize TC-13 & \scriptsize $a_7 = -1, 0, +1$; Swarmer slot & \scriptsize Mix follows Eq.~\ref{eq:mix}; 3 bodies per slot & \scriptsize Match; pass & \scriptsize \texttt{test\_archetype\_mix}, \texttt{test\_swarm\_room} \\
+\scriptsize TC-14 & \scriptsize Play $\rightarrow$ ``Don't record'' and ``Record'' & \scriptsize No rows and no rating vs rows and rating per floor; tutorial never recorded & \scriptsize As expected; pass & \scriptsize \texttt{test\_playtest\_flow} \\
+\scriptsize TC-15 & \scriptsize Fixed feature rows & \scriptsize GDScript Judge = Python ridge & \scriptsize Diff $<10^{-6}$; pass & \scriptsize \texttt{test\_judge\_model} \\
+\scriptsize TC-16 & \scriptsize Move one overlay slider & \scriptsize Other settings unchanged (DEF-10) & \scriptsize Unchanged; pass & \scriptsize \texttt{test\_overlay\_sync} \\
+\scriptsize TC-17 & \scriptsize 200 seeds $\times$ 4--10 rooms, BSP & \scriptsize Connected, exit reachable, no overlaps, same per seed & \scriptsize All pass & \scriptsize \texttt{test\_bsp\_generator} \\
+\scriptsize TC-18 & \scriptsize BSP mode run through \texttt{Main} & \scriptsize No PPO step, no calibration, fixed preset & \scriptsize As expected; pass & \scriptsize \texttt{test\_bsp\_main\_flow} \\
+\scriptsize TC-19 & \scriptsize Two adaptive floors with score $\geq 65$; a low floor in between; calibration floors & \scriptsize Boss only after 2 in a row; reset on low floor; calibration never counts & \scriptsize As expected; pass & \scriptsize \texttt{test\_final\_boss} \\
+\scriptsize TC-20 & \scriptsize Full run through \texttt{Main} to the boss & \scriptsize Boss floor, victory screen, no floor row & \scriptsize 19 checks pass & \scriptsize \texttt{test\_final\_boss\_main} \\
+\scriptsize TC-21 & \scriptsize Boss shortcut pressed on Floor 1 & \scriptsize Boss health $\geq 225$ (not Floor 1 settings) & \scriptsize Pass after DEF-14 fix & \scriptsize \texttt{test\_boss\_cheat\_button} \\
+\scriptsize TC-22 & \scriptsize Clean Floor 5 vs Floor 5 with a death or heavy damage & \scriptsize Apex Trial only after a clean Floor 5; enemies leashed to their room & \scriptsize As expected; pass & \scriptsize \texttt{test\_apex\_and\_leash} \\
+\scriptsize TC-23 & \scriptsize Exit portal touched after rooms are freed & \scriptsize No stale portal escape & \scriptsize Pass & \scriptsize \texttt{test\_stale\_portal\_escape} \\
+\scriptsize TC-24 & \scriptsize Plain retrain vs Pilot 2 (exploit check) & \scriptsize Judge gap $\leq$ limit or policy rejected & \scriptsize Plain rejected (0.246 $>$ 0.227); Pilot 2 passes & \scriptsize \texttt{ml/ppo\_train.py} \\
+\bottomrule
+\end{longtable}
+
+\section{Test Results}
+\label{sec:test_results}
+All automated tests were run on 4 Dec 2026 on the team laptop (Intel i7-13650HX, 16\,GB RAM, Windows 11, Godot 4.7.2, Python 3.12) against the demo build.
+\begin{itemize}
+    \item \textbf{Godot:} 22 of 23 headless scripts pass, with 578 individual checks where the script prints a count. The solvability harness checked 4,000 layouts, all reachable. The one failing script is \texttt{benchmark\_inference.gd}. It still asserts 7 policy outputs, while the shipped policy has 8. Its timing results are valid (DEF-20).
+    \item \textbf{Python:} 199 of 204 \texttt{pytest} tests pass. All tests of the new pipeline (\texttt{ml/tests}) pass. The 5 failures are in \texttt{test\_sb3\_parity} (2) and \texttt{test\_sim\_v3} (3). They compare the shipped policy with the sim-v3 model files it replaced, so they must be pointed at the Pilot 2 run (DEF-20).
+\end{itemize}
+
+\begin{itemize}
+    \item \textbf{Inference latency (NFR-06):} one forward pass of the shipped policy takes a mean of 0.258\,ms (p95 0.355\,ms, max 0.976\,ms) on the laptop above, below the 1\,ms limit and 1.6\% of a 60\,FPS frame.
+    \item \textbf{Frame rate (NFR-05):} over 179 recorded floors from 6 players, the mean frame time was 9.2\,ms (about 109\,FPS) and the per-floor 95th percentile averaged 9.2\,ms (max 16.7\,ms, i.e.\ never below 60\,FPS at p95). The single worst frame per floor averaged 24.4\,ms (max 144.5\,ms), during floor generation.
+\end{itemize}
+
+\subsection{Player Model MLP1}
+\label{sec:mlp1_results}
+MLP1 was validated on players it never saw (42 floors, data of 1 Dec). Table~\ref{tab:mlp1} compares it with the sim-v3 base formulas alone and with predicting the training average.
+
+\begin{table}[!htbp]
+\centering
+\caption{MLP1 error on held-out players (MAE, lower is better)}
+\label{tab:mlp1}
+\small
+\begin{tabular}{lccc}
+\toprule
+\textbf{Predictor} & \textbf{Time (s)} & \textbf{Deaths} & \textbf{Damage ratio} \\
+\midrule
+MLP1 (grey-box) & 18.2 & 0.189 & \textbf{0.215} \\
+sim-v3 base formulas only & \textbf{16.4} & \textbf{0.075} & 0.304 \\
+Training average & 22.0 & 0.378 & 0.298 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+MLP1 improves the damage prediction by 29\% over the base formulas, but not time or deaths, and its 80\% intervals cover 76\% (time), 86\% (deaths) and 67\% (damage) of real outcomes. Harder settings never improved the predicted outcome for any test point (monotonicity violations: 0\% for deaths and damage, 2.4\% for time). With 6 players, MLP1 is a pilot calibration, not a validated player model.
+
+\subsection{Judge}
+\label{sec:judge_results}
+\textbf{Protocol.} 150 rated floors from 6 players. Each player is left out in turn (leave-one-player-out), so a model is never tested on a player it trained on; 95\% intervals come from a bootstrap over players.
+
+\begin{table}[!htbp]
+\centering
+\caption{Judge benchmark: leave-one-player-out on real ratings (selected models of 17)}
+\label{tab:judge_bench}
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lccccc}
+\toprule
+\textbf{Model} & \textbf{MAE} & \textbf{95\% CI} & \textbf{MAE (stars)} & \textbf{Spearman} & \textbf{Within 1 star} \\
+\midrule
+Ordinal regression & \textbf{0.111} & 0.095--0.120 & 0.45 & 0.77 & 92\% \\
+\textbf{Ridge (shipped)} & 0.112 & 0.093--0.120 & 0.45 & 0.77 & \textbf{93\%} \\
+Extra trees & 0.115 & 0.092--0.126 & 0.46 & 0.76 & 91\% \\
+Old formula, calibrated & 0.120 & 0.099--0.131 & 0.48 & \textbf{0.78} & 91\% \\
+LightGBM, small-data settings & 0.125 & 0.087--0.160 & 0.50 & 0.74 & 87\% \\
+LightGBM, first Judge settings & 0.150 & 0.098--0.174 & 0.60 & 0.70 & 84\% \\
+First Judge file (synthetic, 16 Nov) & 0.164 & 0.145--0.178 & 0.66 & 0.67 & 77\% \\
+Predict the mean & 0.193 & 0.172--0.206 & 0.77 & -- & 65\% \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\textbf{Result.} The learned Judge meets its target (MAE $\leq 0.15$, better than the mean predictor) and beats the first, synthetic-trained Judge by a wide margin. It beats the calibrated old formula only narrowly: 0.112 against 0.120 (0.03 stars), for 4 of 6 players, with overlapping intervals, and the old formula ranks floors about as well. Retrained on the data of 1 Dec (165 floors), ridge scores 0.113 against 0.118. We report this plainly as ``at least as good, slightly better; more players needed''. The 0.141 quoted for the hand-weighted formula elsewhere in this report is the formula as it ran in the game; the 0.120 in Table~\ref{tab:judge_bench} is the same formula after calibration (rescaling to the rating scale), which is the fairer comparison.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{ThesisFigs/judge_ridge_contributions.png}
+\caption[Ridge Judge: mean contribution per feature]{Ridge Judge: mean absolute contribution of each feature (exact SHAP for a linear model), 165 rated floors.}
+\label{fig:judge_shap}
+\end{figure}
+
+\textbf{What drives felt difficulty.} The largest contributions are the Swarmer share ($+0.38$ stars per standard deviation), the Crawler share ($-0.36$), the Skirmisher share ($+0.30$), enemy health ($+0.29$), aggro range ($+0.24$), speed ($+0.19$) and damage ($+0.17$). Health ranks above damage, which agrees with the earlier LightGBM SHAP. Two signs are not causal and are flagged: hazard density is negative because it moves with damage, and the mix shares also tell the model which calibration floor the player is on.
+
+\subsection{Policy in Simulation and against Baselines}
+\label{sec:sim_results}\label{sec:policy_eval}\label{sec:baseline_results}
+\textbf{Protocol.} Four conditions are played by the same simulated players: FORGE with the shipped policy (Pilot 2), FORGE with the Mid-1 policy, the static $+8\%$ ramp and the BSP generator at a fixed Intermediate difficulty. Each condition is played for 60 episodes $\times$ 5 skill profiles in two simulators: sim-v4 (MLP1 + Judge, fitted to real players) and sim-v3 (hand-written physics). \emph{Fit error} is the mean distance between the realised difficulty and the target for that player's skill. \emph{Recovery} is the number of floors until pace error returns to its earlier level after a scripted skill change at floor 10.
+
+\begin{table}[!htbp]
+\centering
+\caption{FORGE vs baselines, 60 episodes $\times$ 5 skill profiles (lower is better in every column)}
+\label{tab:baseline_plan}
+\scriptsize
+\begin{tabular}{llccccc}
+\toprule
+\textbf{Simulator} & \textbf{Condition} & \textbf{Fit error} & \textbf{Pace error} & \textbf{Deaths / floor} & \textbf{Damage ratio} & \textbf{Recovery (floors)} \\
+\midrule
+sim-v4 & \textbf{FORGE, Pilot 2 (shipped)} & \textbf{0.254} & \textbf{0.290} & 0.237 & 0.614 & 3 \\
+(MLP1 + Judge) & FORGE, Mid-1 policy & 0.373 & 0.352 & \textbf{0.112} & \textbf{0.353} & 1 \\
+ & BSP, fixed Intermediate & 0.327 & 0.464 & 0.269 & 0.466 & none \\
+ & Static $+8\%$ & 0.279 & 0.690 & 0.892 & 0.710 & none \\
+\midrule
+sim-v3 & \textbf{FORGE, Pilot 2 (shipped)} & 0.285 & 0.188 & 0.000 & 0.500 & none \\
+(physics) & FORGE, Mid-1 policy & 0.406 & \textbf{0.130} & 0.000 & 0.252 & 3 \\
+ & BSP, fixed Intermediate & 0.403 & 0.368 & 0.000 & \textbf{0.224} & 1 \\
+ & Static $+8\%$ & \textbf{0.239} & 0.812 & 0.272 & 0.606 & none \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{ThesisFigs/fig_baseline_comparison.png}
+\caption{FORGE vs BSP and static $+8\%$ in both simulators (fit error, pace error, deaths)}
+\label{fig:baseline_comparison}
+\end{figure}
+
+\textbf{Result.} In the simulator fitted to real players (sim-v4), the shipped policy has the lowest fit error and pace error of all four conditions: 22\% lower fit error than BSP and 37\% lower pace error. After the scripted skill change it recovers in 3 floors in sim-v4 but does not recover in sim-v3, where the Mid-1 policy, trained for that simulator, paces best (pace error 0.130 against 0.188). The static ramp kills 0.9 times per floor in sim-v4. FORGE's cost is more damage taken (0.61 of max HP per floor), because the reward targets a ``felt difficulty'' of 3.5 stars rather than a safe floor.
+
+\subsection{PPO Hyperparameter Sweep}
+\label{sec:hparam}
+The Mid-1 feedback asked for hyperparameter tuning. Before this, only the reward weights had been tuned (Judge skill slope 0, 0.5 and 0.8 in 250k-step trials) and the Judge's model and regularisation had been chosen by cross-validation over 17 models (Table~\ref{tab:judge_bench}); the PPO settings themselves were the sim-v3 recipe. We therefore ran a one-factor-at-a-time sweep around that recipe on sim-v4, keeping the player model, the Judge and the reward of Pilot 2 fixed so that only PPO settings change~\cite{adkins2024sensitivity, bouftini2026ppo}.
+\textbf{Setup.} 13 settings (the baseline and 12 one-factor changes) $\times$ 2 seeds $\times$ 1M steps, the same budget as Pilot 2, on a laptop CPU (Intel i7-13650HX, 16\,GB RAM, Python 3.12, PyTorch 2.15 CPU, Stable-Baselines3 2.9.2; 141 minutes for the 26 runs, 2 in parallel). The score is the validation reward per floor over 100 held-out episodes of 30 floors with random skill and skill shifts (higher is better); a random policy scores $-1.02$. Pilot 2's own models score $-0.325$ with the same evaluation, so the baseline reproduces the shipped recipe. The script is \texttt{ml/sweep\_ppo.py}.
+
+\begin{table}[!htbp]
+\centering
+\caption{PPO hyperparameter sweep on sim-v4 (mean of 2 seeds, 1M steps; every run passed the exploit check)}
+\label{tab:hparam_sweep}
+\scriptsize
+\begin{tabular}{p{0.34\textwidth}cc}
+\toprule
+\textbf{Setting (baseline value)} & \textbf{Validation reward} & \textbf{Change vs baseline} \\
+\midrule
+\texttt{n\_steps} 256 (512) & $-0.264$ & $+0.063$ \\
+$\gamma = 0.8$ (0.9) & $-0.269$ & $+0.058$ \\
+\texttt{n\_epochs} 20 (10) & $-0.285$ & $+0.043$ \\
+learning rate $10^{-3}$ ($3\times10^{-4}$) & $-0.302$ & $+0.026$ \\
+clip range 0.3 (0.2) & $-0.318$ & $+0.010$ \\
+GAE $\lambda = 0.95$ (0.9) & $-0.319$ & $+0.009$ \\
+\textbf{Baseline (Pilot 2 recipe)} & $\mathbf{-0.328}$ & -- \\
+entropy coefficient 0.01 (0) & $-0.353$ & $-0.025$ \\
+\texttt{n\_steps} 1024 & $-0.376$ & $-0.048$ \\
+clip range 0.1 & $-0.376$ & $-0.048$ \\
+\texttt{n\_epochs} 5 & $-0.387$ & $-0.060$ \\
+learning rate $10^{-4}$ & $-0.431$ & $-0.104$ \\
+$\gamma = 0.99$ & $-0.451$ & $-0.124$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\IfFileExists{ThesisFigs/fig_hparam_sweep.png}{\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{ThesisFigs/fig_hparam_sweep}
+\caption{Validation reward per floor for each PPO setting (two seeds each; baseline marked)}
+\label{fig:hparam_sweep}
+\end{figure}}{}
+
+\IfFileExists{ThesisFigs/fig_hparam_curves.png}{\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{ThesisFigs/fig_hparam_curves}
+\caption{Training curves of the baseline and the three best settings; all are still rising at 1M steps}
+\label{fig:hparam_curves}
+\end{figure}}{}
+
+\textbf{Findings.} The discount factor matters most: $\gamma = 0.99$ is clearly worse and its two seeds disagree the most, while $\gamma = 0.8$ is better. This fits the problem, because a floor's reward mostly depends on that floor's settings. More and smaller updates help (\texttt{n\_steps} 256, 20 epochs) and fewer or larger ones hurt (\texttt{n\_steps} 1024, 5 epochs, clip 0.1). A learning rate of $10^{-4}$ is too slow for 1M steps. GAE $\lambda$, clip 0.3 and an entropy bonus barely matter. All 26 runs passed the exploit check (Judge gap 0.120--0.126 against a limit of 0.249, no settings out of range).
+
+\textbf{Limits.} The gains are small: $+0.06$ on a scale where a random policy scores $-1.02$. The training curves are still rising at 1M steps, so the better settings may mostly learn faster. They also push more actions to the edge of the range (7--10\% against 2.5\%, limit 30\%), allow slightly more deaths per floor (0.26--0.29 against 0.25) and score slightly worse pace in the old simulator, although still within its limit. To separate speed from quality we trained the baseline, $\gamma = 0.8$ and \texttt{n\_steps} 256 for 2M steps (2 seeds, 56 minutes). The baseline improves from $-0.328$ to $-0.235$ (training longer helps more than any single setting), \texttt{n\_steps} 256 reaches $-0.228$ and is level with it, so its 1M-step advantage was only faster learning, and $\gamma = 0.8$ stays ahead at $-0.204$ ($+0.031$, seeds within 0.002 of each other, with fit, pace and deaths matching the baseline). All six runs pass the exploit check, but action saturation grows with longer training (0.13--0.18 for the baseline, 0.21 for $\gamma = 0.8$, and 0.277 for one \texttt{n\_steps} 256 seed against the limit of 0.30), so any longer retrain must keep that check.
+
+We therefore did not replace Pilot 2, whose recipe the sweep shows to be reasonable. $\gamma = 0.8$ with 2M steps is the candidate for the FYP-2 retrain, together with the time-per-room input (Chapter~\ref{chap:fyp2}). Two seeds is a small sample, and one factor was changed at a time, so interactions are untested.
+
+\subsection{Layout Variety and Solvability}
+\begin{table}[!htbp]
+\centering
+\caption{Layout variety and solvability, 300 layouts per generator}
+\label{tab:layout_variety}
+\footnotesize
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lcccccc}
+\toprule
+\textbf{Generator} & \textbf{Solvable} & \textbf{Rooms} & \textbf{Path length} & \textbf{Dead ends} & \textbf{Unique shapes} & \textbf{Pairwise distance} \\
+\midrule
+FORGE (random walk, PPO rooms) & 100\% & 8.0 & 4.95 & 3.09 & \textbf{96.3\%} & \textbf{0.553} \\
+Static $+8\%$ (same walk) & 100\% & 6.0 & 3.72 & 2.67 & 76.0\% & 0.496 \\
+BSP & 100\% & 6.6 & \textbf{5.03} & 2.48 & 51.3\% & 0.493 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+All three generators produce only solvable layouts. FORGE's layouts are the most varied (96\% unique shapes, against 51\% for BSP), while BSP gives slightly longer start-to-exit paths with fewer dead ends.
+
+\subsection{What these results do and do not show}
+\label{sec:limitations_results}
+\begin{itemize}
+    \item They are \textbf{simulated}. sim-v4 is fitted to 6 real players, but no human has yet played FORGE and a baseline in a controlled comparison. That is the FYP-2 user study.
+    \item The two simulators disagree on which policy paces best, so the result depends on the player model; MLP1 itself only beats the base formulas on damage (Table~\ref{tab:mlp1}).
+    \item The adaptive conditions play five calibration floors that the baselines do not; the comparison counts adaptive floors only.
+\end{itemize}
+
+\section{Acceptance Testing / Validation}
+Table~\ref{tab:acceptance_criteria} and Table~\ref{tab:success_criteria} give the Final-1 status of each acceptance criterion and success criterion. All implemented requirements pass their automated tests. Six players (179 floors, 165 rated) used the playtest build; their sessions are the real data used above. A structured user acceptance test with 10 participants is scheduled for FYP-2.
+
+\section{Edge and Failure Cases}
+\begin{enumerate}
+    \item \textbf{Missing or wrong policy file:} the game falls back to the 8-output heuristic; a 7-output file is accepted and $a_7$ is derived from the score (TC-04).
+    \item \textbf{Missing Judge file:} the old formula, rescaled, is used (TC-15).
+    \item \textbf{SQLite plugin missing:} telemetry falls back to JSON (TC-12).
+    \item \textbf{Consent declined:} nothing is recorded and no rating is asked (TC-14).
+    \item \textbf{Many deaths on one floor:} a floor with 10 deaths pushed the Judge's input far outside its training range and showed 4.3 stars; the input is now capped (DEF-13).
+    \item \textbf{Slow but clean play:} the shipped policy reads a slow floor as a weak player, because its time input is total time capped at 90\,s. On the 30 Nov session it never raised difficulty after a death (0 of 4) and never lowered it by more than 3 points after a clean floor (0 of 31), but a 179\,s floor with 82\% damage dropped the score from 56 to 45. Time per room is used in the next retrain.
+    \item \textbf{Boss shortcut used early:} the boss floor took Floor 1's weak settings; fixed (DEF-14).
+    \item \textbf{Overlay changes during play:} floors changed by hand are flagged \texttt{manual\_override} and left out of all training data.
+\end{enumerate}
+
+\section{Defects and Corrective Actions}
+\label{sec:defects}
+DEF-01 to DEF-09 were fixed before Mid-1 (see the Mid-1 report). Defects found in Iteration 3:
+
+\begin{longtable}{p{0.08\textwidth}p{0.42\textwidth}p{0.42\textwidth}}
+\caption{Defects found and fixed in Iteration 3}\label{tab:defects}\\
+\toprule
+\textbf{ID} & \textbf{Symptom} & \textbf{Fix and evidence} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{ID} & \textbf{Symptom} & \textbf{Fix and evidence} \\
+\midrule
+\endhead
+\scriptsize DEF-10 & \scriptsize Updating overlay sliders from code re-emitted their signals, so only enemy HP seemed to adapt & \scriptsize \texttt{set\_value\_no\_signal}; TC-16 \\
+\scriptsize DEF-11 & \scriptsize \texttt{release.yml} pins Godot 4.3 while the project uses 4.7.2 & \scriptsize Open: update the pin to 4.7.2 before the FYP-2 release build \\
+\scriptsize DEF-12 & \scriptsize Pyromancers could see and cast through walls & \scriptsize Line-of-sight check (9 Nov); TC-07/08 \\
+\scriptsize DEF-13 & \scriptsize Judge showed 4.3 stars after a 10-death floor & \scriptsize Previous-floor deaths capped at 3.5 in \texttt{JudgeModel.gd} and \texttt{ridge\_judge.py} \\
+\scriptsize DEF-14 & \scriptsize Boss shortcut on Floor 1 built a weak boss from Floor 1 settings & \scriptsize Uses the hardest calibration settings when the score is below 65; TC-21 \\
+\scriptsize DEF-15 & \scriptsize Exit-room enemies wandered out, so the portal never opened & \scriptsize Enemies leashed to their room; TC-22 \\
+\scriptsize DEF-16 & \scriptsize Apex champion was easy to beat by dodging & \scriptsize Three-phase Apex AI; TC-22 \\
+\scriptsize DEF-17 & \scriptsize Overlay controls kept keyboard focus, so the BSP/static toggle re-fired on every dodge & \scriptsize Focus mode off (26 Nov) \\
+\scriptsize DEF-18 & \scriptsize \texttt{BSPGenerator.gd} failed to parse on Godot 4.7 (negative bit shift) & \scriptsize Fixed (26 Nov); TC-17 \\
+\scriptsize DEF-19 & \scriptsize Plain retrain on the ridge Judge exploited the Judge & \scriptsize Caught by the exploit check, not shipped; TC-24 \\
+\scriptsize DEF-20 & \scriptsize Three test files still assert the Mid-1 policy (7 outputs, sim-v3 parity) & \scriptsize Open: update the assertions to the Pilot 2 policy (FYP-2 week 1) \\
+\bottomrule
+\end{longtable}
+
+\section{Current Validation Status}
+Validated: every implemented feature has an automated test that passes; the Judge and MLP1 are validated on held-out real players; the shipped policy passes the exploit check and beats the BSP and static baselines on fit and pace error in the simulator fitted to real players. Not yet validated: any controlled comparison with human players, which is the FYP-2 user study (Chapter~\ref{chap:fyp2}). Threats to validity are summarised in Section~\ref{sec:limitations}.

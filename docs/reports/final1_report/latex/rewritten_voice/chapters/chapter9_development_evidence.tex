@@ -1,0 +1,156 @@
+\chapter{Project Management and Development Evidence}
+\label{chap:mgmt}
+
+\section{Work Completed}
+Up to Final-1 (Weeks 1--14) the team completed:
+\begin{itemize}
+    \item \textbf{Research:} a structured review of 45 sources on DDA, PCGRL, flow and player-experience measures.
+    \item \textbf{Game:} a 2D action roguelike in Godot 4.7 with sword combat, dodge roll, five enemy archetypes, animated pixel art, camera shake, damage numbers, minimap, pause menu, consent screen and per-floor rating.
+    \item \textbf{Generation and adaptation:} a two-stage generator (connected layout, then PPO-driven content), five calibration floors with $CR_0$, an 8-output PPO policy running in GDScript with a heuristic fallback, and the static $+8\%$ baseline.
+    \item \textbf{ML:} simulator v3, the player model MLP1, the calibrated simulator sim-v4, the shipped policy Pilot 2 (2 seeds $\times$ 1M steps), a ridge Judge trained on players' ratings (17 models compared), Policy SHAP, the BSP and static baselines, and a PPO hyperparameter sweep.
+    \item \textbf{Game flow:} tutorial, per-run consent, Apex Trial, champion enemies and a final boss.
+    \item \textbf{Data and CI:} SQLite telemetry with migrations and a JSON fallback; GitHub Actions with ruff, \texttt{pytest}, policy-file checks, 23 headless GDScript test scripts, a real-SQLite test, the layout harness and a Windows export smoke test.
+\end{itemize}
+
+\section{Work Remaining}
+Open at the time of writing: the supervisor's request to change the game's visual environment (Appendix~\ref{app:form10}), the first real-player comparison of FORGE against the baselines, and the player-experience measures. The last two are in the FYP-2 plan (Chapter~\ref{chap:fyp2}).
+
+\section{Individual Responsibilities}\label{sec:ownership}
+\begin{itemize}
+    \item \textbf{Rayan Ahmed (23i-0018), Engine and Gameplay Lead:} Godot architecture, player combat, the five archetypes and their AI (\texttt{Enemy.gd}, \texttt{SlamShockwave.gd}, \texttt{ProjectileFireball.gd}), art and animation, map generation, consent and rating UI, playtest build, BSP generator, tutorial, final boss, the ridge Judge in the game, the MLP1 corpus and Pilot 2.
+    \item \textbf{Rana Raza Ahmed (23i-0060), ML and PCG Lead:} training simulator and reward (\texttt{train\_ppo\_difficulty.py}), PPO training and export, \texttt{PPOPolicy.gd}, $CR_0$, the Judge and its benchmark (\texttt{ml\_spike/judge/}), latency benchmark, policy evaluation, literature papers.
+    \item \textbf{Uwaid Munir (23i-2574), Telemetry, CI and Evaluation Lead:} CI workflow and tests, telemetry storage in SQLite, simulator v2 and v3, the report LaTeX and diagrams, and the README.
+\end{itemize}
+
+\section{Contribution of Each Team Member}
+\begin{table}[H]
+\centering
+\caption{Individual contribution breakdown (Iteration 3)}
+\label{tab:contribution_breakdown}
+\small
+\begin{tabular}{p{0.20\textwidth}p{0.50\textwidth}p{0.22\textwidth}}
+\toprule
+\textbf{Member} & \textbf{Main Iteration 3 deliverables} & \textbf{Evidence} \\
+\midrule
+\textbf{Rayan Ahmed} & Five archetypes, asset-pack art and animation, SQLite migration, consent/rating/pause UI, playtest build, BSP and static baselines, MLP1 corpus, Pilot 2, tutorial, Apex Trial, final boss, ridge Judge in the game & 48 commits (GitHub: Rayan581) \\
+\midrule
+\textbf{Rana Raza Ahmed} & ML spike and policy evaluation, latency benchmark, LightGBM Judge and TreeSHAP reports, map generation rework, Pyromancer wall fix, overlay sync fix, literature papers & 25 commits (GitHub: raza336 and ``Raza Ahmed'') \\
+\midrule
+\textbf{Uwaid Munir} & CI/CD pipeline and tests, telemetry storage in SQLite, simulator v2 and v3, report LaTeX and diagrams, README & 22 commits (GitHub: yuvi-zen) \\
+\bottomrule
+\end{tabular}
+\end{table}
+Commit counts are from \texttt{git log --all} with mirrored duplicate commits removed (87 distinct commits in total, 26 Aug to 4 Dec 2026). A commit count shows who pushed a change, not how large it was, which is why Section~\ref{sec:ownership} also names the modules each member owns and will walk through with the supervisor.
+
+\section{Repository and Version Control Evidence}
+Development is in the GitHub repository \texttt{Rayan581/forge}.
+\begin{itemize}
+    \item \textbf{Branches:} \texttt{main} is the stable line; feature work happened on short-lived branches (\texttt{final1/enemy-archetypes}, \texttt{final1/sqlite-telemetry}, \texttt{final1/map-gen}, \texttt{final1/ml-sim}, \texttt{final1/visuals}) merged after CI passes; \texttt{newpipe} holds the ML pipeline work.
+    \item \textbf{Tags:} \texttt{v0.1.0} (14 Oct 2026, Mid-1 build) and \texttt{v0.3-final1} (4 Dec 2026, commit \texttt{1e86962}, the state submitted for Final-1).
+    \item \textbf{Authorship note:} commit author names reflect the Git account used on each machine. Module ownership is defined in Section~\ref{sec:ownership}.
+\end{itemize}
+
+\section{Milestones and Commit Evidence}
+\begin{table}[H]
+\centering
+\caption{Representative Iteration 3 commits}
+\label{tab:commit_evidence}
+\small
+\begin{tabular}{p{0.14\textwidth}p{0.18\textwidth}p{0.40\textwidth}p{0.18\textwidth}}
+\toprule
+\textbf{Commit} & \textbf{Author} & \textbf{Summary} & \textbf{Milestone} \\
+\midrule
+\texttt{552533d} & Uwaid Munir & Migrate telemetry to embedded SQLite with JSON fallback (28 Oct) & SQLite \\
+\texttt{519e44a} & Rayan Ahmed & Brute, Skirmisher and Swarmer archetypes; 8-D action (28 Oct) & Five archetypes \\
+\texttt{e908930} & Uwaid Munir & Simulator v2: 8-D action, archetype mix, wider player population (28 Oct) & Simulator \\
+\texttt{c5db30a} & Rana Raza Ahmed & Map generation rework: BFS exit, per-room sizes (28 Oct) & Map \\
+\texttt{4cf9827} & Rayan Ahmed & Playtest study: consent, floor rating, playtest build (8 Nov) & Consent and rating \\
+\texttt{48490bf} & Rana Raza Ahmed & First Judge: LightGBM and TreeSHAP reports (16 Nov) & Judge v1 \\
+\texttt{f857890} & Rayan Ahmed & Harder adaptive floors, Apex Trial, Pilot 2 rating-based Judge reward (27 Nov) & Pilot 2 \\
+\texttt{1e86962} & Rayan Ahmed & Ridge Judge, final boss, tutorial, retrained PPO, evidence (4 Dec; tag \texttt{v0.3-final1}) & Final-1 state \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Tools and AI-Assisted Development Disclosure}\label{sec:ai_disclosure}
+FAST runs FYPs at \textbf{Level 2: AI-Assisted Development}, and all use must be disclosed. Our use so far:
+\begin{itemize}
+    \item \textbf{AI-001 (30 Aug 2026, Rayan Ahmed; Google Antigravity, Gemini 3.7 Flash):} generated the first Godot prototype for the proposal defense and helped fix an input-event bug. The team debugged it and has since reworked it.
+    \item \textbf{AI-002 (15 Oct 2026, Rayan Ahmed; Claude Sonnet 4.6):} audit and refactor of the CI workflows (one test job, a reusable Godot setup action, a scene and script load check, binary checksums). The team ran the checks and corrected the checksums and paths afterwards (commits \texttt{7328844}, \texttt{9e3695d}).
+    \item \textbf{Final-1 (Oct--Dec 2026; Claude, Anthropic):} Claude sessions helped write and review code for the new archetypes, the SQLite migration, the simulators, the consent and rating screens, the Judge and ML pipeline, the final boss and tutorial, and helped draft and check this report against the code and the experiment logs. The sessions are summarised in the AI usage log and in Appendix~\ref{app:form13}.
+    \item \textbf{Human ownership:} the team set the concept, research question, requirements, success criteria and the revised architecture, reviewed every change before merging, and is responsible for the code and this report. Because a large amount of code arrived in Iteration 3, each owner will walk through their modules with the supervisor before the evaluation.
+\end{itemize}
+
+\section{External Components and Dependencies}
+\begin{table}[H]
+\centering
+\caption{Third-party dependency register}
+\label{tab:dependencies}
+\small
+\begin{tabular}{p{0.25\textwidth}p{0.16\textwidth}p{0.17\textwidth}p{0.34\textwidth}}
+\toprule
+\textbf{Component} & \textbf{Version} & \textbf{Licence} & \textbf{Use} \\
+\midrule
+Godot Engine & 4.7.2 & MIT & Game engine \\
+godot-sqlite & 4.9 (CI) & MIT & SQLite telemetry \\
+Stable-Baselines3 & $\ge 2.2.0$ & MIT & PPO \\
+PyTorch & $\ge 2.0.0$ & BSD-3-Clause & Neural networks \\
+Gymnasium & $\ge 0.29.0$ & MIT & RL environment \\
+LightGBM & 4.7.0 & MIT & Judge model \\
+SHAP & 0.54.1 & MIT & TreeSHAP explanations \\
+NumPy, pandas, SciPy & pinned (requirements file) & BSD & Data handling, statistics \\
+Google Fonts (Cinzel, Inter) & -- & SIL OFL 1.1 & Typography \\
+2D Pixel Dungeon Asset Pack, Enemy Animations Set & -- & As supplied with the downloaded packs (not re-checked; see Appendix~\ref{app:form13}) & Player, Crawler, Pyromancer, tiles \\
+0x72 sprites & -- & CC0 & Brute, Skirmisher, Swarmer \\
+AI assistants & see Section~\ref{sec:ai_disclosure} & Vendor terms & Disclosed above \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Risks and Mitigation}
+\label{sec:risk}
+\begin{table}[H]
+\centering
+\caption{Risk register (updated for Final-1)}
+\label{tab:risk_matrix}
+\scriptsize
+\begin{tabular}{p{0.24\textwidth}p{0.09\textwidth}p{0.09\textwidth}p{0.50\textwidth}}
+\toprule
+\textbf{Risk} & \textbf{Severity} & \textbf{Likelihood} & \textbf{Mitigation} \\
+\midrule
+Too few real players for MLP1 and the Judge & High & High & Grey-box model on top of simulator v3; predict distributions; label every real-data number a pilot; keep collecting sessions in the background \\
+\midrule
+PPO exploits errors in the learned player model & High & Medium & Limit settings to the data range or add an OOD penalty; re-run the sensitivity audit; keep simulator v3 as ablation \\
+\midrule
+Reward circularity (Judge shapes the reward it is judged by) & Medium & Medium & Validate the Judge on held-out players; keep the linear formula and the old simulator as ablations \\
+\midrule
+PPO finds settings where the Judge is wrong in its favour (occurred on 1 Dec) & High & Medium & Exploit check before shipping; the failed retrain was rejected and Pilot 2 stays in the game \\
+\midrule
+Late features break working code (final boss, tutorial) & Medium & Medium & 23 headless test scripts run in CI; defects DEF-10 to DEF-20 found and fixed (Chapter~\ref{chap:testing}) \\
+\midrule
+Noisy ratings & Medium & High & Do not aim below the rating noise; average ratings per configuration \\
+\midrule
+Same players in training and in the UAT & Medium & Medium & Split by player; recruit UAT participants separately where possible \\
+\midrule
+Missing or corrupt policy weights & High & Low & Heuristic fallback and shape check \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Security and Privacy Considerations}
+\label{sec:ethics}
+The privacy rules are in Section~\ref{sec:ethics_intro} and NFR-07. In short: only gameplay numbers are stored; a random \texttt{install\_id} makes the data pseudonymous; consent is asked for every run; the game has no network code; testers send their database file by hand. The consent screen is shown after Play at the start of every run, and a declined run records nothing. Recorded databases are held by the team on one team laptop outside the repository, are used only for the project, and are deleted at the end of FYP-2 or on a participant's request. Whether a formal ethics approval is needed for the FYP-2 user study will be confirmed with the supervisor before it starts (Chapter~\ref{chap:fyp2}).
+
+\section{Current Limitations}
+\label{sec:limitations}
+\begin{enumerate}
+    \item \textbf{PPO evidence is mostly simulated.} No comparison of FORGE with the baselines on human players exists yet; it is the FYP-2 user study.
+    \item \textbf{Real data is six players} (175 rated floors). The Judge and MLP1 are fitted on it, so every real-data number is a pilot, and ratings from new players may be predicted worse. MLP1 beats the base formulas on damage only.
+    \item \textbf{The ridge Judge is predictive, not causal,} and explains about 62\% of the variance in ratings with players held out; the hazard weight, for example, partly reflects enemy damage.
+    \item \textbf{The policy depends on the simulator.} The shipped policy (Pilot 2) was trained against MLP1 and the Judge, and the 1 Dec retrains did not improve on it (Section~\ref{sec:retrain_experiments}). Simulator and game still differ (heal size, hazard damage, the apex enemy).
+    \item \textbf{The observation is the last floor only,} and the policy does not see four of the settings it controls.
+    \item \textbf{The baselines are simple.} The BSP generator keeps the same room grid and combat as FORGE, and the static baseline is a fixed $+8\%$ per floor.
+    \item \textbf{Calibration floors confound comparisons} unless all conditions get the same first five floors.
+    \item \textbf{The visual environment} change requested on 30 Nov is still open, and the minimap may make floors easier than intended.
+    \item \textbf{Licences} of two third-party art packs are as supplied and were not re-checked.
+\end{enumerate}

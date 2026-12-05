@@ -1,0 +1,73 @@
+\chapter{Panel Action Register (Form \#10)}
+\label{app:form10}
+\label{app:action_reg}
+
+This appendix is the project's Panel Action Register (Form~\#10). Part~1 reproduces the committee's written feedback from the FYP Proposal Defense for Project \textbf{F26-012-FORGE} in full, followed by the status of each directive at Final-1. The register groups the feedback into ten directives; the requests to explore recent RL techniques and to evaluate engagement and satisfaction are covered under rows 6 and 5.
+
+\section*{Official Evaluation Committee Review}
+\begin{itemize}
+    \item \textbf{Project Code:} F26-012-FORGE
+    \item \textbf{Decision:} Approved with Minor Modifications
+    \item \textbf{Issuing Authority:} FYP Committee, School of Computing, FAST-NUCES, Islamabad
+\end{itemize}
+
+\subsection*{Comments / Recommended Modifications (verbatim)}
+\begin{quote}\small
+Good project. Good presentation and demonstration. Demonstrates satisfactory understanding of the project concepts and approach. The game's aesthetics should be improved. They should study related literature review deeply as the game is based on research. They only covered one aspect. Students need to explore recent RL techniques, as well as other areas of the latest research. Students also need to work on the aesthetics of the application, as in the game industry there is a lot of competition with respect to features as well as aesthetics. Overall concept is fine. Focus also on aesthetics; also keep a variety of attacks for enemy and player powers. Your game should also give a good, playable, engaging experience without AI. Write the scope clearly regarding what you will do and what you will not. The final game/product should have a clear, measurable way of evaluating your RL model and game. Extend the literature review to comprehensively cover Dynamic Difficulty Adjustment (DDA), in addition to procedural content generation. The review should identify established player-performance, engagement, satisfaction, and difficulty measures and use these to refine the proposed player model and evaluation strategy. Strengthen the technical justification for PPO by comparing it with appropriate alternative reinforcement-learning approaches and explaining why PPO is suitable for the expected gradual and abrupt changes in player performance. Similarly, define and validate the judge model using empirical player data rather than primarily manually assigned difficulty weights. Clearly distinguish procedural level generation from difficulty adaptation and demonstrate the benefit of the closed-loop adaptive approach over a strong non-adaptive procedural-generation baseline. Evaluation should consider not only difficulty matching but also player engagement and satisfaction. Further specify measurable acceptance criteria, including convergence time, solvability, difficulty-prediction error, layout diversity, adaptation stability, and player-experience measures. Also document risks, fallback strategies, and ethical considerations related to player profiling and telemetry data.
+\end{quote}
+
+\section*{Part 1 status at Final-1}
+The full register for the proposal directives, with the action taken, its status and the evidence, is Table~\ref{tab:action_register} in Chapter~\ref{chap:plan}. In summary:
+\begin{itemize}
+    \item \textbf{Completed (7):} 1 aesthetics, 3 playable without AI, 4 scope, 6 literature review, 7 PPO justification, 8 empirical Judge (6 players), 10 risks and ethics.
+    \item \textbf{Partly completed (3):} 2 attack variety (player powers come with the shop in FYP-2 Mid); 5 measurable criteria (player-experience measures need the FYP-2 user study); 9 benefit over a strong non-adaptive baseline (BSP and static baselines built and compared in simulation; the comparison with real players is in FYP-2).
+\end{itemize}
+
+\section*{Part 2: Mid-1 supervisor feedback (verbatim)}
+\begin{quote}\small
+\textbf{Presentation comments:} Recent literature is required, and the reward function needs improvement. Additionally, there is little understanding of the final function, and hyperparameter tuning needs to be performed.\\
+\textbf{Report comments:} The references are outdated.
+\end{quote}
+
+\section*{Part 3: Action register after Mid-1}
+Actions A1 to A10 are the ten proposal directives, A11 to A17 come from the Mid-1 evaluation, and A18 to A23 from supervisor meetings (Appendix~\ref{app:meetings}). Owners: RA = Rayan Ahmed, RZ = Rana Raza Ahmed, UW = Uwaid Munir. ``Panel status'' is left for the panel to complete at the Final-1 evaluation.
+
+{\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{longtable}{p{0.055\textwidth}p{0.085\textwidth}p{0.21\textwidth}p{0.06\textwidth}p{0.07\textwidth}p{0.10\textwidth}p{0.22\textwidth}p{0.07\textwidth}}
+\caption{Panel Action Register (Form \#10): actions after Mid-1}\label{tab:form10}\\
+\toprule
+\textbf{ID} & \textbf{Raised at} & \textbf{Required action} & \textbf{Owner(s)} & \textbf{Due by} & \textbf{Status} & \textbf{Evidence} & \textbf{Panel status} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{ID} & \textbf{Raised at} & \textbf{Required action} & \textbf{Owner(s)} & \textbf{Due by} & \textbf{Status} & \textbf{Evidence} & \textbf{Panel status} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+A1 & Proposal defense & Improve game aesthetics & All & Mid-1 & Done & Section~\ref{sec:iter3_features} & \\
+A2 & Proposal defense & Variety of enemy attacks and player powers & RA & FYP-2 Mid & Partly & Five archetypes done; player powers with the shop (Table~\ref{tab:action_register}) & \\
+A3 & Proposal defense & Game playable and engaging without AI & RA & Mid-1 & Done & Static mode and heuristic fallback & \\
+A4 & Proposal defense & State clearly what is in and out of scope & All & Mid-1 & Done & Table~\ref{tab:scope_matrix} & \\
+A5 & Proposal defense & Measurable evaluation criteria & All & Final-1 & Partly & Table~\ref{tab:success_criteria}; player experience in FYP-2 & \\
+A6 & Proposal defense & Literature review on DDA and player measures & RZ, UW & Mid-1 & Done & Chapter~\ref{chap:research} & \\
+A7 & Proposal defense & Justify PPO against alternatives & RZ & Mid-1 & Done & Section~\ref{sec:ppo_proof} & \\
+A8 & Proposal defense & Define and validate the Judge with empirical data & RZ, RA & Final-1 & Done & Table~\ref{tab:judge_bench} & \\
+A9 & Proposal defense & Separate PCG from DDA; beat a strong non-adaptive baseline & RZ, RA & Final-1 & Partly & Table~\ref{tab:baseline_plan}; real players in FYP-2 & \\
+A10 & Proposal defense & Risks, fallbacks and telemetry ethics & All & Mid-1 & Done & Section~\ref{sec:risk}, Section~\ref{sec:ethics} & \\
+A11 & Mid-1 (presentation) & Add recent literature & RZ, UW & Final-1 & Done & Section~\ref{sec:recent_lit}; 2024--2026 sources in the bibliography & \\
+A12 & Mid-1 (presentation) & Improve the reward function & RZ, UW & Final-1 & Done & Reward now led by a Judge learned from player ratings, with an out-of-range penalty and an exploit check (Eq.~\ref{eq:reward_v4}, Section~\ref{sec:reward_history}) & \\
+A13 & Mid-1 (presentation) & Explain the final reward function & RZ & Final-1 & Done & Term-by-term explanation and worked example, Section~\ref{sec:pilot2} & \\
+A14 & Mid-1 (presentation) & Perform hyperparameter tuning & RZ & Final-1 & Done & PPO sweep, Section~\ref{sec:hparam}; Judge model and $\alpha$ chosen by cross-validation, Table~\ref{tab:judge_bench} & \\
+A15 & Mid-1 (report) & Update outdated references & RZ, UW & Final-1 & Done & Bibliography; Section~\ref{sec:recent_lit} & \\
+A16 & Mid-1 (guidance) & Deliver the Judge and its explanation at Final-1 (swap with the shop) & RZ, RA & Final-1 & Done & Sections~\ref{sec:judge_impl}, Figure~\ref{fig:judge_shap} & \\
+A17 & Mid-1 (guidance) & Move the equipment shop to FYP-2 Mid & RA & FYP-2 Mid & Open & Chapter~\ref{chap:fyp2} & \\
+A18 & Supervisor, 16 Oct & Plan the milestones for Final-1 & All & 22 Oct & Done & Table~\ref{tab:milestones} & \\
+A19 & Supervisor, 18 Nov & Ask for consent after the Play button; show the rating screen only if the player agrees & RA & 25 Nov & Done & Consent screen, TC on consent (Chapter~\ref{chap:testing}) & \\
+A20 & Supervisor, 25 Nov & Train the Judge and an improved PPO and show them & RZ, RA & 27 Nov & Done & Ridge Judge; Pilot 2 policy (Section~\ref{sec:pilot2}) & \\
+A21 & Supervisor, 30 Nov & Add a goal: final boss after reaching a set difficulty; write a file listing every formula and where it is & RA & 3 Dec & Done & Final boss (Section~\ref{sec:iter3_features}); \texttt{FORGE\_Code\_Map.md} & \\
+A22 & Supervisor, 30 Nov & Change the game's visual environment & RA & 10 Dec & Open & -- & \\
+A23 & Supervisor, 30 Nov & Put every formula and expected panel questions after the thank-you slide & All & 10 Dec & Partly & Final-1 slides & \\
+\end{longtable}
+}

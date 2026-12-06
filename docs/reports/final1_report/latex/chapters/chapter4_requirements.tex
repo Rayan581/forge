@@ -231,15 +231,19 @@ NFR-09 & Portability: Windows build from CI export preset & Should & \stdone{} (
 \section{Acceptance Criteria}
 Table~\ref{tab:acceptance_criteria} defines the objective acceptance criteria used to verify requirements completion.
 
-\begin{table}[!htbp]
-\centering
-\caption{Requirements Acceptance Criteria and Verification Protocol}
-\label{tab:acceptance_criteria}
-\small
-\begin{tabular}{p{0.12\textwidth}p{0.32\textwidth}p{0.34\textwidth}p{0.14\textwidth}}
+{\small
+\begin{longtable}{p{0.12\textwidth}p{0.26\textwidth}p{0.36\textwidth}p{0.16\textwidth}}
+\caption{Requirements Acceptance Criteria and Verification Protocol}\label{tab:acceptance_criteria}\\
 \toprule
 \textbf{Req. ID} & \textbf{Acceptance Metric} & \textbf{Verification Protocol} & \textbf{Final-1 Status} \\
 \midrule
+\endfirsthead
+\toprule
+\textbf{Req. ID} & \textbf{Acceptance Metric} & \textbf{Verification Protocol} & \textbf{Final-1 Status} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
 FR-01 & Event Capture Precision & Scripted hits (20 taken, $3\times35$ dealt) appear exactly in the snapshot (TC-01, headless) & Passed (after fix DEF-05) \\
 FR-02 & $CR_0$ and $s_0$ & $CR_0 \in [10, 95]$ matches hand-computed values; $s_0$ on training scales (TC-02, headless) & Passed (after fix DEF-06) \\
 FR-03 & SQLite persistence & Rows written to the real SQLite extension; JSON fallback when missing (\texttt{test\_telemetry\_sqlite}, \texttt{test\_telemetry\_fallback}) & Passed \\
@@ -256,9 +260,8 @@ FR-18 & Tutorial & Tutorial floors never recorded (TC-14) & Passed \\
 FR-19/20 & Apex Trial, final boss & Apex only after a clean Floor 5; boss only after 2 floors $\ge 65$ in a row (TC-19 to TC-22) & Passed \\
 NFR-05 & Rendering Performance & p95 frame time $\le 16.6$\,ms from logged floors & Passed: mean of per-floor p95 9.2\,ms, worst floor 16.7\,ms (179 floors, players' own PCs) \\
 NFR-06 & Inference Latency & Median forward pass $<1.0$\,ms (\texttt{benchmark\_inference.gd}, shipped 8-output policy) & Passed: mean 0.258\,ms, p95 0.355\,ms \\
-\bottomrule
-\end{tabular}
-\end{table}
+\end{longtable}
+}
 
 \section{Requirements Traceability Matrix}
 Table~\ref{tab:rtm} maps requirements to system architecture modules, design artifacts, code implementations, and verification test cases.

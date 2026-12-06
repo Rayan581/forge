@@ -10,12 +10,12 @@ At Final-1 the whole pipeline is built (Chapter~\ref{chap:iter3}). The remaining
 
 \section{Remaining Modules and Features}
 \subsection{In-Run Equipment Shop (FYP-2 Mid; moved from Final-1)}
-Players earn currency (\textit{Forge Embers}) and buy weapons, armour and boots in shop rooms. The policy should notice the player's new power through telemetry and adjust. Doors and keys in chests, which tie into the same item system, are planned with it. This also adds the ``player powers'' the committee asked for.
+The players will be able to earn \textit{Forge Embers}, and then use it to purchase weapons, armors, and boots at shop rooms. The policy should notice players' new power based on telemetry and accordingly change. Doors and keys in the chests, which are also tied into the item system, are also planned. Additionally, it brings us ``Player Powers'' as desired by the committee.
 
 \subsection{More Players, Better Judge and Policy (FYP-2 Mid)}
-Collect 25 or more consented players (we have 6), retrain the Judge on the ratings, and refit MLP1 to real outcomes. Three known weak points from Final-1 are planned for this step:
+Collect 25+ consented players (currently we have 6), retrain the Judge on the ratings, and fit MLP1 to real outcomes (in contrast to simulated). Three known weakness areas from Final-1 are addressed in this step:
 \begin{itemize}
-    \item \textbf{Time per room in the policy input.} The policy sees total floor time, so a 9-room floor looks slow. The 1 Dec trials changed the input to time per room and made the policy react in the right direction, but they need the game to feed the same input and a full training run.
+    \item \textbf{Time per room in the policy input.} The policy observes total floor time, meaning a 9-room floor appears slow. After the 1 December trials, the input was changed to time per room and the policy began working as expected; nevertheless, they still need to give the same input from the game.
     \item \textbf{Flat response of the retrained policies.} The grounded retrain avoided reward hacking but treated weak and strong players alike; the sweep (Section~\ref{sec:hparam}) and the new data are the starting point.
     \item \textbf{Live explanation panel} showing the Judge's drivers (already in the game) together with Policy SHAP.
 \end{itemize}
@@ -47,15 +47,15 @@ Estimates are planning figures, not measurements.
 \section{Testing and Validation Plan}
 \begin{itemize}
     \item \textbf{Done at Final-1:} the simulated comparison of FORGE, static $+8\%$, BSP, a heuristic and a random policy (Table~\ref{tab:baseline_plan}), and the checks on the Judge and MLP1 with players held out (Chapter~\ref{chap:testing}).
-    \item \textbf{FYP-2 user study:} 10 participants stratified by gaming experience, none of whom contributed to the Judge or MLP1 data where possible. Each plays three conditions in counterbalanced order (a Latin square over 3 orders, with at least 3 participants per order): FORGE, BSP and static $+8\%$. \textbf{BSP is the primary comparison arm,} because the committee asked for a strong non-adaptive procedural-generation baseline; static $+8\%$ is the secondary arm. All conditions get the same five calibration floors, or floors 6 and later are reported separately.
-    \item \textbf{Measures:} the per-floor 1--5 difficulty rating and its distance from the target (3.5 stars), the share of floors rated 3 or 4, deaths per floor, session length, and the questionnaires GEQ and PENS after each condition (licences to be confirmed before use).
+    \item \textbf{FYP-2 user study:} Ten participants were stratified by gaming experience, who contributed to Judge and MLP1 only when possible. Each participant will play all three conditions [FORGE, BSP, static $+8\%$] in counterbalanced order (using a Latin square for the 3 orders with at least 3 participants per condition): \textbf{BSP is the primary comparison arm,} as a robust and non-adaptive procedural generation baseline; and static $+8\%$ is a control group. All the conditions receive the same 5 calibration floors, with and and having their own calibration levels (the calibration floors of were not reported as they overlapped to some extent with the calibration floors of or T1) or calibration floors 6 onwards were separately documented (as some of their calibration floors were overlapping with some of the calibration floors for calibration floor 1 for).
+    \item \textbf{Measures:} per-floor 1--5 difficulty rating and distance from target (3.5 stars), the share of floors rated as 3 or 4, deaths per floor, session length and GEQ and PENS questionnaires (licences to be confirmed before use).
     \item \textbf{Analysis:} repeated-measures ANOVA, or Friedman tests if the data is not normal, with paired follow-ups and effect sizes. With 10 participants the power is low (about 29\% for a medium effect), so the study is exploratory and reports effect sizes with intervals.
     \item \textbf{Ethics:} approval needs will be confirmed with the supervisor before recruitment; the same per-run consent, pseudonymous data and deletion rules apply.
 \end{itemize}
 
 \section{Deployment Plan}
 \begin{itemize}
-    \item \textbf{Target:} a standalone Windows 64-bit build, exported from the \texttt{Windows Desktop} preset (playtest flavour). A first deployment has been made: a playtest build (\texttt{dist/FORGE.exe} with \texttt{FORGE.pck} and the godot-sqlite DLL), sent to testers with \texttt{PLAYTEST.md}.
+    \item \textbf{Target:} a separate, standalone 64-bit Windows build, generated from the \texttt{Windows Desktop} preset (playtest flavour). A first deployment is done: playtest build \texttt{dist/FORGE.exe} with \texttt{FORGE.pck} and the godot-sqlite DLL, shared with the testers via \texttt{PLAYTEST.md}.
     \item \textbf{Linux and Web:} only Windows presets exist today. A Web build would need the godot-sqlite WebAssembly path tested, so Linux and Web are ``nice to have'' for FYP-2.
     \item \textbf{Release process:} CI builds a PCK smoke test on every push; \texttt{release.yml} builds tagged releases (its Godot version pin must be updated to 4.7.2, defect DEF-11).
     \item \textbf{Rollback:} each release is a Git tag; if a new policy misbehaves, the previous \texttt{policy\_weights.json} is restored, and the heuristic fallback keeps the game playable in the worst case.

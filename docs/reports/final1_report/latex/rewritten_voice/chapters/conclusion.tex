@@ -4,19 +4,19 @@
 This report documented Project \textbf{FORGE} (\textit{Personalized Procedural Content Generation via Reinforcement Learning}, F26-012-FORGE) at the FYP-1 Final milestone.
 
 \section*{Problem and Approach}
-Generators tuned for an average player bore strong players and overwhelm new ones, and simple difficulty multipliers feel unfair. FORGE separates two jobs: Stage 1 builds a connected dungeon layout, and Stage 2 uses a PPO policy to choose eight difficulty settings for the next floor from how the player just did. The policy runs inside the game in GDScript, and calibration floors give it its first observation.
+Generators created for average-level players were too difficult for experienced ones while being too easy for novice players, and simple difficulty multipliers seemed unfair. FORGE performs two different jobs: Stage 1 constructs a connected dungeon, while Stage 2 determines how to adjust the difficulty level based on how the player previously performed. The PPO policy is implemented in GDScript, and "calibration floors" help to provide the initial input into the model.
 
 \section*{What Final-1 Achieved}
 \begin{itemize}
     \item A complete playable loop: tutorial, per-run consent, calibration floors with an Apex Trial, adaptive floors with champions, and a final boss reached by playing well.
-    \item A Judge learned from players' own ratings (6 players, 165 rated floors) that runs in the game and explains each floor. With players held out its error is $0.112$, against $0.141$ for the old formula, among 17 models compared.
-    \item A player model and calibrated simulator, a shipped policy (Pilot 2) that passed an exploit check, and Policy SHAP showing which inputs drive each setting. The check rejected a later retrain that had learned to fool the Judge.
+    \item From players' own ratings (6 players and 165 rated floors), a Judge determined that runs in the game and explains each floor. The error when players are held out is $0.112$, compared to $0.141$ for the old formula among 17 models.
+    \item A player model and a calibrated simulator, a deployed policy (Pilot 2) that passed an exploit check, and a Policy SHAP that shows what input variables drive each variable. The exploit check blocked a retrained policy that was learning to manipulate the Judge.
     \item BSP and static baselines, and a simulated comparison in which Pilot 2 paces floors better than both, with $96.3\%$ unique layouts against $51.3\%$ for BSP.
     \item Answers to the Mid-1 feedback: recent literature, a reward explained term by term, and a hyperparameter sweep.
 \end{itemize}
 
 \section*{What Is Not Yet Shown}
-No human has yet compared FORGE with the baselines, so we claim feasibility and simulated benefit, not a benefit for real players. Six players is a small sample. MLP1 improves on the base formulas only for damage, and the policy depends on the simulator it was trained in.
+No one has yet compared FORGE to the baselines, so we claim feasibility, but not benefit, and simulated benefit for real players. Six players is too small a sample size. MLP1 improves the base formulas only in terms of damage; it's policy depends on the simulator that was used to train it.
 
 \section*{Path Forward}
 FYP-2 Mid adds the equipment shop and player powers, the visual environment change, and more players to retrain the Judge and MLP1. FYP-2 Final runs the 10-participant user study against BSP and static $+8\%$.

@@ -1,10 +1,10 @@
 \chapter{Iterations 1 and 2: Design and Implementation}
 \label{chap:iter1}
 
-This chapter records the Mid-1 state of the system (Iterations 1 and 2). Where Iteration 3 changed something (sprites, calibration floor mixes, telemetry storage, the fallback heuristic), the current version is given in Chapter~\ref{chap:iter3}.
+This chapter presents the Mid-1 state of the system (Iteration 1 and 2). Please note, Iteration 3 introduced some changes such as sprites, calibration floor mixes, telemetry storage, and the fallback heuristic; the current system version can be found in Chapter~\ref{chap:iter3}.
 
 \section{Iteration Objectives}
-The main objective of Iterations 1 and 2 (Weeks 1 through 10) was to turn Project FORGE from an exploratory proof of concept into a robust, literature-grounded and visually polished mid-term deliverable. Our goals followed the FYP Committee's directives and the FAST School of Computing CI/CD mandate:
+Iterations 1 and 2 (Weeks 1-10) aimed to change Project FORGE from a basic, exploratory pilot into a developed, literature-based mid-point delivery item. Our aims were in line with FYP Committee guidelines and the FAST School of Computing CI/CD requirement:
 \begin{enumerate}
     \item \textbf{Commercial Aesthetic Elevation:} Replace all placeholder geometric shapes with 2D pixel-art sprites, add trauma-decay camera shake, and add color-coded floating combat text.
     \item \textbf{Combat Dynamics Variety:} Implement distinct adversary archetypes (Melee Crawler and Ranged Pyromancer with telegraphed projectiles) and balance them with a player dodge roll that has invulnerability frames.
@@ -54,7 +54,7 @@ This part answers the committee's directive on visual quality:
 To avoid repetitive combat, we implemented two complementary enemy archetypes:
 \begin{itemize}
     \item \textbf{Melee Crawler:} Chases the player directly once the player enters aggro range ($240$\,px) at the PPO-controlled movement speed (default $125$\,px/s). Deals $20$ damage (default) per strike, with a $0.8$\,s attack cooldown.
-    \item \textbf{Ranged Pyromancer:} Keeps a standoff band of $140$--$280$\,px, kiting backwards at $1.15\times$ speed when the player closes within $140$\,px. While its cooldown allows, it charges a telegraphed fireball with a $0.5$\,s yellow glow and then fires a projectile at $240$\,px/s along the direction to the player (default $18$ damage, i.e.\ $0.9\times$ the base enemy damage).
+    \item \textbf{Ranged Pyromancer:} maintains a standoff zone of $140$--$280$\,px. The unit will kites back at a $1.15\times$ speed if a player approaches to within $140$\,px. The skill can also be charged as long as its cooldown period is active, and upon charge, a yellow fireball with $0.5$\,s of yellow visual effects is telegraphed. The fireball moves at a speed of $240$\,px/s toward the player and will deal $18$ amount of damage, which equals \ $0.9\times$ base damage against enemy target.
     \item \textbf{Player Dodge Roll / Dash:} Bound to the \texttt{Spacebar}, this is a high-speed dash ($0.2$\,s duration) with $0.26$\,s of invulnerability (the dash plus a $0.06$\,s grace period), governed by a $1.0$\,s cooldown bar on the HUD.
 \end{itemize}
 
@@ -85,7 +85,7 @@ The Initial Combat Rating ($CR_0 \in [10, 95]$) is computed as:
 CR_0 = \left(\frac{\sum w_i \cdot \text{Survival}_i}{\sum w_i} \cdot 40.0\right) + \left(\frac{\sum w_i \cdot \text{Resistance}_i}{\sum w_i} \cdot 35.0\right) + \left(\frac{\sum w_i \cdot \text{Pace}_i}{\sum w_i} \cdot 25.0\right)
 \label{eq:cr0_formula}
 \end{equation}
-$CR_0$ is a human-readable summary shown to the player and evaluator. The policy is never given $CR_0$ itself: it was trained on raw per-floor signals, so the first adaptive observation $s_0$ is built from the same weighted calibration records on the training scales (Section~\ref{sec:obs_contract}):
+$CR_0$ is a human readable summary shown to the user, but note that the policy never sees $CR_0$ by itself: itself was trained on unprocessed, floor-based, signals so $s_0$ was built using weighted calibration records of the same signals that were used during training (Section~\ref{sec:obs_contract}).
 \begin{equation}
 \begin{aligned}
 s_0[\text{time}] &= \frac{1}{\sum_i w_i}\sum_i w_i \, \text{clamp}\!\left(\frac{6\cdot\text{sec\_per\_room}_i}{90}\right),\\
@@ -94,7 +94,7 @@ s_0[\text{dmg}] &= \frac{1}{\sum_i w_i}\sum_i w_i \, \text{clamp}\!\left(\frac{\
 \end{aligned}
 \label{eq:s0_seed}
 \end{equation}
-with the remaining five entries taken from the Floor 5 parameters and run depth. An earlier version passed $1-\overline{\text{Pace}}$, $1-\overline{\text{Survival}}$ and $1-\overline{\text{Resistance}}$ instead, which are on different scales from training (e.g., an on-target pace mapped to $0.21$ instead of $0.5$); this was corrected before submission (DEF-06) and is covered by test TC-02. Because the seed rests on only five floors, it is a starting estimate rather than an accurate measure of skill; the closed loop then adjusts from Floor 6 onwards.
+The remaining five entries came from Floor 5 parameters as well as the run depth. An older version used $1-\overline{\text{Pace}}$, $1-\overline{\text{Survival}}$, and $1-\overline{\text{Resistance}}$, which are not on the same scale as the training scale parameters (i.e., a target on-target pace would actually be mapped to $0.21$ as opposed to being assigned to the $0.5$ training parameter); this was fixed before submission (DEF-06) and can be seen in test TC-02. With the seed being based upon only five floors it was a start-point estimate, rather than a true representation of the skill level, and the rest was corrected by means of the closed loop from Floor 6 onwards.
 
 \subsection{Static Non-Adaptive Roguelike Baseline Mode}
 In \texttt{DefenseOverlay.gd}, the team added a live toggle button that switches between:
@@ -225,7 +225,7 @@ The implemented system was checked through live gameplay sessions and headless t
 \begin{itemize}
     \item \textbf{Aesthetic Verification:} Pixel-art sprites render on the stone floor tiles without visible stutter in supervised play (frame times not yet logged). Trauma camera shake triggers visibly upon taking damage.
     \item \textbf{Tactical Evasion Evidence:} Spacebar dodge rolls reliably grant invulnerability frames, so players can roll through Pyromancer fireballs without taking damage.
-    \item \textbf{Telemetry Verification:} The JSON telemetry file (\texttt{session\_telemetry.json}) logs cumulative damage taken and dealt, deaths, rooms cleared, kills, pickups and hazard hits; a headless test (TC-01) confirms exact damage values inside the real game scene. Before fix DEF-05, damage was not recorded (all 50 earlier snapshots show 0.0).
+    \item \textbf{Telemetry Verification:} JSON telemetry file (\texttt{session\_telemetry.json}) captures accumulated damage taken and dealt, deaths, rooms cleared, kills, picks up, and hazards hits. As a result, a headless test (TC-01) provides actual damage value within the real game scenario. Before the fixing of DEF-05, the damage wasn’t being captured (all 50 earlier snapshots are zero).
     \item \textbf{Defense Overlay Inspector:} Evaluators can press \texttt{Tab} during play to switch between PPO Adaptive and Static Baseline modes, see live parameter numbers, and adjust the sliders.
 \end{itemize}
 

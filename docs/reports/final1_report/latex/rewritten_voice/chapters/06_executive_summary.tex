@@ -11,14 +11,14 @@
 \end{tabular}
 
 \section*{What FORGE Is}
-FORGE (Project ID F26-012-FORGE) is a 2D top-down dungeon game in Godot 4.7.2 that changes its difficulty for each player. After every floor it measures how the player did (time, deaths, damage taken) and a PPO policy picks the settings for the next floor: enemy health, damage, speed and aggro range, hazards, healing supply, number of rooms, and which of five enemy types appear. The policy is trained offline in Python and runs inside the game in plain GDScript. The first five floors are fixed calibration floors that give the policy its first picture of the player.
+FORGE (Project ID F26-012-FORGE) is a 2D top down dungeon game using Godot 4.7.2, where the difficulty changes for every player. After every floor, it measures how good or bad the player performed (time, deaths, and damage taken), then uses a PPO Policy to decide how to adjust the parameters for the next floor (enemy damage, speed, health, aggro radius, etc.) The PPO Policy is trained offline in Python and implemented in GDScript. The first 5 floors are calibration floors where the policy learns something about the player's play style.
 
 \section*{What Changed Since Mid-1}
-The committee asked us to (1) learn the difficulty Judge from player data instead of hand-set weights, (2) explain it, and (3) show that adaptation beats a strong non-adaptive baseline. The Mid-1 supervisor feedback added recent literature, a better and better-explained reward, and hyperparameter tuning. We moved the Judge and SHAP from FYP-2 into Final-1 and the equipment shop to FYP-2 Mid, and revised the architecture (Section~\ref{sec:revised_arch}) into four parts:
+The committee asked us to (1) discover the difficulty assigned by the Judge using player data rather than assigning manually (by hand), (2) explain how that difficulty was assigned, and finally, (3) demonstrate that adaptation performs better than a strong non-adaptive system. Mid-1 supervisor comments contributed recent literature, an even better and better understood reward system and hyperparameter tuning. We shifted the Judge and SHAP from FYP-2 to Final-1 and equipment shop to FYP-2 Mid, and the revised architecture (Section~\ref{sec:revised_arch}) had four parts.
 \begin{enumerate}
     \item \textbf{PPO policy} (unchanged interface): 8 observations in, 8 difficulty settings out.
-    \item \textbf{Player model (MLP1):} a small neural network, fitted to real telemetry on top of the old simulator formulas, that predicts how a player will do on a given floor. It drives the calibrated simulator used for training.
-    \item \textbf{Judge:} a ridge model trained on players' own 1--5 ratings that predicts how hard a floor will feel. It is shown in the game with its main drivers and leads the PPO reward.
+    \item \textbf{Player model (MLP1):} is a small neural network based on telemetry and old simulator formulas to predict player performance on a certain floor, and is used to operate the calibrated simulator.
+    \item \textbf{Judge:} A ridge model trained on players' own 1-5 ratings predicting the hardness of a floor that's demonstrated in the game with main driver and it feeds into the PPO reward.
     \item \textbf{Policy SHAP:} explains why the policy chose a setting for this player, computed directly on the policy network.
 \end{enumerate}
 
@@ -26,8 +26,8 @@ The committee asked us to (1) learn the difficulty Judge from player data instea
 \begin{itemize}
     \item \textbf{Implemented and tested:} five archetypes with a policy-set mix; SQLite telemetry; consent asked at the start of every run and a 1--5 rating after each floor; a tutorial, Apex Trial, champion enemies and a final boss; the ridge Judge in the game; MLP1 and the calibrated simulator; the shipped policy Pilot 2; Policy SHAP; the BSP and static baselines; 22 of 23 Godot test scripts and 199 of 204 Python tests pass (the failures are five stale assertions, recorded as DEF-20).
     \item \textbf{Key results:} with players held out the Judge's error is $0.112$ against $0.141$ for the old formula; inference takes $0.258$\,ms on average; the p95 frame time is $9.2$\,ms; all 4,000 test layouts are reachable; FORGE's layouts are $96.3\%$ unique against $51.3\%$ for BSP; in simulation Pilot 2 has a lower pacing error than BSP and static $+8\%$ (Table~\ref{tab:baseline_plan}).
-    \item \textbf{Honest limits:} real data is 6 players (175 rated floors); MLP1 beats the base formulas on damage only; later PPO retrains did not improve on Pilot 2; and the comparison with baselines is simulated. Every player-based result is a pilot.
+    \item \textbf{Honest limits:} the real dataset consists of only 6 players (175 rated games). MLP1 only outperformed the base formula when it came to damage only, while the subsequently trained PPO did not do as well when compared to Pilot 2. The comparisons to the baselines were simulated. Every experiment with a player is a pilot experiment.
 \end{itemize}
 
 \section*{Remaining Work}
-FYP-2 Mid (Week 26) adds the equipment shop and player powers, the visual environment change, more players for retraining the Judge and MLP1, and integration and performance tests. FYP-2 Final (Week 32) is a 10-participant counterbalanced user study comparing FORGE with BSP (primary) and static $+8\%$. Open actions are in the Panel Action Register (Appendix~\ref{app:form10}).
+FYP-2 Mid (Week 26) includes introduction of the equipment shop and player powers, a new visual environment, more players to retrain Judge and MLP1, and integration and performance tests. FYP-2 Final (Week 32) involves the 10-subject counterbalanced user study comparing FORGE with BSP and static $+8\%$, and open actions are listed in the Panel Action Register (Appendix~\ref{app:form10}).

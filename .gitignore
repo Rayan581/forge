@@ -45,3 +45,5 @@ ml_spike/judge/data/
 
 ml/runs/
 .venv-gpu/
+scratch/.humanizer_browser_profile/
+scratch/.humanize_progress.json

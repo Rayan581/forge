@@ -126,14 +126,14 @@ def evaluate(cfg, pm, jd, model_zip: Path, policy_json: Path, episodes_cmp: int)
     )  # fmt: skip
 
 
-def job(cfg_id: str, seed: int, steps: int, episodes_cmp: int, n_envs: int):
+def job(cfg_id: str, seed: int, steps: int, episodes_cmp: int, n_envs: int, suffix: str = ""):
     from stable_baselines3 import PPO
 
     from . import ppo_train as P
     from . import sim_v2 as S
 
     cfg, pm, jd = pilot2_setup()
-    out = OUT / cfg_id
+    out = OUT / (cfg_id + suffix)
     out.mkdir(parents=True, exist_ok=True)
     spec = CONFIGS[cfg_id]
     (out / "config.json").write_text(json.dumps(dict(id=cfg_id, spec=spec), indent=2), "utf-8")
@@ -144,12 +144,12 @@ def job(cfg_id: str, seed: int, steps: int, episodes_cmp: int, n_envs: int):
     pj = P.export_json(PPO.load(str(path), device="cpu"), out / f"policy_seed{seed}.json",
                        dict(sweep="sweep1204", config=cfg_id, seed=seed))  # fmt: skip
     res = evaluate(cfg, pm, jd, path, pj, episodes_cmp)
-    res.update(id=cfg_id, seed=seed, total_timesteps=steps, n_envs=n_envs, spec=spec,
+    res.update(id=cfg_id + suffix, seed=seed, total_timesteps=steps, n_envs=n_envs, spec=spec,
                train_seconds=round(train_s, 1), steps_per_s=round(steps / train_s, 1),
                model=str(path), progress=str(progress))  # fmt: skip
     (out / f"eval_seed{seed}.json").write_text(json.dumps(res, indent=2, default=float), "utf-8")
     ec = res["exploit_check"]
-    print(f"[sweep] {cfg_id} seed {seed}: train {train_s / 60:.1f} min ({steps / train_s:.0f} st/s), "
+    print(f"[sweep] {cfg_id}{suffix} seed {seed}: train {train_s / 60:.1f} min ({steps / train_s:.0f} st/s), "
           f"val {res['validation_reward']:+.4f}, exploit {'PASS' if ec['passed'] else 'FAIL'}, "
           f"eval {res['eval_seconds'] / 60:.1f} min", flush=True)  # fmt: skip
 
@@ -174,7 +174,7 @@ def ref(episodes_cmp: int):
         print(f"[sweep] pilot2_ref seed {seed}: val {res['validation_reward']:+.4f}", flush=True)
 
 
-def run(ids, seeds, steps, jobs, episodes_cmp, n_envs):
+def run(ids, seeds, steps, jobs, episodes_cmp, n_envs, suffix=""):
     """Launch (config, seed) jobs as separate processes, ``jobs`` at a time."""
     queue = [(i, s) for i in ids for s in seeds]
     running, t0 = [], time.time()
@@ -186,9 +186,9 @@ def run(ids, seeds, steps, jobs, episodes_cmp, n_envs):
     while queue or running:
         while queue and len(running) < jobs:
             i, s = queue.pop(0)
-            log = open(logdir / f"{i}_seed{s}.log", "w", encoding="utf-8")
+            log = open(logdir / f"{i}{suffix}_seed{s}.log", "w", encoding="utf-8")
             cmd = [sys.executable, "-m", "ml.sweep_ppo", "job", "--id", i, "--seed", str(s),
-                   "--steps", str(steps), "--episodes-cmp", str(episodes_cmp), "--n-envs", str(n_envs)]  # fmt: skip
+                   "--steps", str(steps), "--episodes-cmp", str(episodes_cmp), "--n-envs", str(n_envs), "--suffix", suffix]  # fmt: skip
             running.append((i, s, subprocess.Popen(cmd, cwd=REPO_ROOT, env=env, stdout=log, stderr=subprocess.STDOUT), log))
             print(f"[sweep] start {i} seed {s} ({time.time() - t0:.0f}s)", flush=True)
         time.sleep(5)
@@ -212,6 +212,7 @@ def _load():
 def summarize():
     rows = _load()
     order = [k for k in [*CONFIGS, "pilot2_ref"] if k in rows]
+    order += sorted(k for k in rows if k not in order and not k.startswith("_"))
     metrics = {
         "val_reward": lambda e: e["validation_reward"],
         "judge_gap": lambda e: e["exploit_check"]["judge_gap"],
@@ -283,32 +284,29 @@ def _figures(rows, table):
     import matplotlib.pyplot as plt
     import pandas as pd
 
-    sweep = [r for r in table if r["config"] != "pilot2_ref"]
+    sweep = [r for r in table if r["config"] in CONFIGS]
     base = next((r for r in table if r["config"] == "B"), None)
     fig, ax = plt.subplots(figsize=(7.5, 3.8))
     x = np.arange(len(sweep))
     cols = ["#1f4e9e" if r["config"] == "B" else ("#9bb5de" if r["passed"].startswith(r["passed"].split("/")[1]) else "#d99a9a") for r in sweep]
-    means = [r["val_reward_mean"] for r in sweep]
+    b0 = base["val_reward_mean"] if base else 0.0
+    means = [r["val_reward_mean"] - b0 for r in sweep]
     ax.bar(x, means, color=cols, width=0.7, zorder=2)
     for i, r in enumerate(sweep):
-        pts = [e["validation_reward"] for e in rows[r["config"]]]
+        pts = [e["validation_reward"] - b0 for e in rows[r["config"]]]
         ax.scatter([i] * len(pts), pts, color="#222", s=14, zorder=3)
-    if base:
-        ax.axhline(base["val_reward_mean"], color="#1f4e9e", ls="--", lw=1, label="baseline mean", zorder=1)
+    ax.axhline(0, color="#1f4e9e", lw=1, zorder=1)
     ref = next((r for r in table if r["config"] == "pilot2_ref"), None)
     if ref:
-        ax.axhline(ref["val_reward_mean"], color="#c9a227", ls=":", lw=1.2, label="Pilot 2 (1M steps)", zorder=1)
+        ax.axhline(ref["val_reward_mean"] - b0, color="#c9a227", ls=":", lw=1.2,
+                   label=f"Pilot 2 (shipped, 1M steps): {ref['val_reward_mean'] - b0:+.3f}", zorder=1)
     ax.set_xticks(x, [r["label"] for r in sweep], rotation=40, ha="right", fontsize=8)
-    ax.set_ylabel("validation reward / floor (higher = better)", fontsize=8)
-    ax.set_title(f"PPO hyper-parameter sweep ({sweep[0]['steps'] // 1000}k steps, dots = seeds; "
-                 "red = exploit check failed)", fontsize=9)  # fmt: skip
-    lo = min(min(e["validation_reward"] for e in rows[r["config"]]) for r in sweep)
-    hi = max(max(e["validation_reward"] for e in rows[r["config"]]) for r in sweep)
-    if ref:
-        hi = max(hi, ref["val_reward_mean"])
-    pad = 0.1 * (hi - lo + 1e-6)
-    ax.set_ylim(lo - pad, hi + pad)
-    ax.legend(fontsize=7, frameon=False, loc="lower left")
+    ax.set_ylabel("Δ validation reward / floor vs baseline\n(higher = better)", fontsize=8)
+    nfail = sum(not r["passed"].startswith(r["passed"].split("/")[1]) for r in sweep)
+    note = "red = exploit check failed" if nfail else "all runs pass the exploit check"
+    ax.set_title(f"PPO hyper-parameter sweep, one factor at a time ({sweep[0]['steps'] // 1000}k steps each)\n"
+                 f"bar = mean, dots = 2 seeds; {note}", fontsize=9)  # fmt: skip
+    ax.legend(fontsize=7, frameon=False, loc="lower right")
     ax.spines[["top", "right"]].set_visible(False)
     fig.tight_layout()
     fig.savefig(OUT / "fig_hparam_sweep.png", dpi=200)
@@ -325,12 +323,12 @@ def _figures(rows, table):
             curves.append(df[["time/total_timesteps", "rollout/ep_rew_mean"]].to_numpy())
         n = min(len(cv) for cv in curves)
         xs = curves[0][:n, 0]
-        ys = np.array([cv[:n, 1] for cv in curves])
+        ys = np.array([pd.Series(cv[:n, 1]).rolling(8, min_periods=1).mean().to_numpy() for cv in curves])
         ax.plot(xs, ys.mean(0), color=c, lw=1.5, label=r["label"])
         ax.fill_between(xs, ys.min(0), ys.max(0), color=c, alpha=0.15, lw=0)
     ax.set_xlabel("environment steps", fontsize=8)
     ax.set_ylabel("training episode reward (30 floors)", fontsize=8)
-    ax.set_title("Training curves: baseline vs best 3 settings (line = seed mean, band = min-max)", fontsize=9)
+    ax.set_title("Training curves: baseline vs best 3 settings (line = seed mean, band = min-max; 8-update moving average)", fontsize=9)
     ax.legend(fontsize=7, frameon=False)
     ax.spines[["top", "right"]].set_visible(False)
     fig.tight_layout()
@@ -348,21 +346,23 @@ def main(argv=None):
     a.add_argument("--jobs", type=int, default=1)
     a.add_argument("--episodes-cmp", type=int, default=60)
     a.add_argument("--n-envs", type=int, default=8)
+    a.add_argument("--suffix", default="")
     j = sp.add_parser("job")
     j.add_argument("--id", required=True)
     j.add_argument("--seed", type=int, required=True)
     j.add_argument("--steps", type=int, required=True)
     j.add_argument("--episodes-cmp", type=int, default=60)
     j.add_argument("--n-envs", type=int, default=8)
+    j.add_argument("--suffix", default="")
     r = sp.add_parser("ref")
     r.add_argument("--episodes-cmp", type=int, default=60)
     sp.add_parser("summarize")
     args = ap.parse_args(argv)
     if args.cmd == "run":
         ids = list(CONFIGS) if args.ids == ["all"] else args.ids
-        run(ids, args.seeds, args.steps, args.jobs, args.episodes_cmp, args.n_envs)
+        run(ids, args.seeds, args.steps, args.jobs, args.episodes_cmp, args.n_envs, args.suffix)
     elif args.cmd == "job":
-        job(args.id, args.seed, args.steps, args.episodes_cmp, args.n_envs)
+        job(args.id, args.seed, args.steps, args.episodes_cmp, args.n_envs, args.suffix)
     elif args.cmd == "ref":
         ref(args.episodes_cmp)
     else:

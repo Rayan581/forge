@@ -163,3 +163,73 @@ Specific improvements:
 - https://github.com/Coding-Solo/godot-mcp.git
 - https://github.com/setcodes/gamedev-skills.git
 - https://github.com/grndctrl/godot-skills.git
+
+# Gemini suggestions to improvements
+## PPO
+### How to Improve the Implementation
+
+Because your policy must infer hidden latent traits (`skill`, `reflex`, `tactics`) from partial observations while adapting to a learned `sim-v4` environment, several targeted upgrades can significantly improve generalization and stability:
+
+#### 1. Add Temporal Memory to Solve Partial Observability
+
+* **The Bottleneck:** A feedforward `MLP [64, 64]` only sees the current step's 8 observations. Inferring a player's `reflex` or `tactics` from a single frame is noisy and ambiguous.
+* **The Fix:**
+* **Option A (Recurrent Policy):** Replace or augment the MLP with a small **GRU or LSTM layer** (e.g., `MLP [64] -> GRU [64]`) so the hidden state acts as an online belief state (latent embedding) of the player's playstyle across rooms.
+* **Option B (Frame Stacking):** If you want to keep a pure MLP for fast inference, stack the last $k$ (e.g., $k = 4$ or $8$) observation vectors plus the previous actions taken ($8 \times k$ inputs).
+
+
+
+#### 2. Use Asymmetric Actor-Critic During Training (Sim v1–v3)
+
+* **The Bottleneck:** In standard PPO, if the Critic (Value network) also only sees the 8 observations, value estimation suffers from high variance because it doesn't know the hidden player traits driving the reward.
+* **The Fix:** In `make_model`, decouple the Actor and Critic architectures (`share_features_extractor=False` in Stable-Baselines3, or separate networks in custom PyTorch):
+* **Actor ($\pi_\theta$):** Takes only the **8 deployable observations**.
+* **Critic ($V_\phi$):** Takes the **8 observations + the 3 hidden traits** (`skill`, `reflex`, `tactics`) during simulation training. Since the Critic is discarded at deployment, this gives cleaner advantage estimates without leaking privileged info at test time.
+
+
+
+#### 3. Fix Exploration & Horizon Hyperparameters
+
+* **Prevent Premature Convergence (`ent_coef`):** Setting `entropy coefficient = 0` from step 0 often causes PPO to collapse onto a narrow, safe level-generation template early in training. Use a small positive coefficient (e.g., `0.01`) or anneal it from `0.01` to `0.0` alongside the learning rate.
+* **Tune $\gamma$ to Match Episode Length:** With $\gamma = 0.9$, rewards 15–20 rooms into the future are discounted by $0.9^{20} \approx 0.12$ (almost ignored). If a run/dungeon spans 15–30 rooms and pacing matters across the whole run, raise $\gamma$ to `0.95`–`0.98`. Keep `0.9` only if each room is treated as a nearly independent bandit/short-horizon decision.
+* **Normalize Observations & Rewards:** Ensure running mean/std normalization (`VecNormalize`) is active, especially when transitioning from hand-crafted reward scales to the `sim-v4` Judge reward, whose output magnitude may shift gradient norms.
+
+#### 4. Harden `sim-v4` & The Judge Against Reward Hacking
+
+* **Prevent Out-of-Distribution (OOD) Exploitation:** When a learned neural "Judge" replaces explicit rules in `sim-v4`, the RL policy will inevitably find adversarial level configurations (e.g., impossible geometry or degenerate enemy spam) that exploit blind spots in the Judge.
+* **The Fix:**
+* **Judge Ensemble:** Train 3–5 Judge models on different bootstraps of your human dataset. Use the **mean minus standard deviation** ($\mu - \beta \sigma$) of their predictions as the reward so the policy is penalized for generating OOD levels where the Judges disagree.
+* **Hard Structural Constraints / Action Masking:** Keep deterministic validity checks (reachability, minimum cover, valid spawn bounds) as hard action masks or strict penalties outside the learned Judge.
+* **Domain Randomization:** Even in `sim-v4`, inject slight noise or temperature scaling into the learned player model's action sampling so the generator adapts to noisy human execution rather than overfitting to the deterministic mode of the player model.
+
+
+
+#### 5. Upgrade Model Selection (Beyond 3 Seeds)
+
+* Selecting the best of 3 seeds by raw validation reward can pick a lucky seed that overfit the validation distribution.
+* **The Fix:** Train across **5+ seeds** and evaluate the validation set across **stratified player archetypes** (e.g., low-skill/cautious vs. high-skill/aggressive) to ensure the shipped policy maximizes *worst-case* or *balanced* personalization rather than just average reward.
+
+## Hyperparameter Sweep
+Based directly on your findings in Section 8.4.4, here are four concrete engineering improvements for your `FYP-2` retrain:
+
+1. **Adopt $\gamma = 0.8$ + 2M Steps (and Add Cosine LR Decay):**
+* Use `gamma=0.8` and `total_timesteps=2_000_000` as your new baseline in `make_model`.
+* Because `ent_coef=0.01` hurt slightly at 1M steps (`-0.353`)—likely because constant entropy prevented fine-tuning near convergence—use a **linearly decaying `ent_coef**` (e.g., `0.005` $\rightarrow$ `0.0`) or keep `ent_coef=0.0` while decaying the learning rate to `1e-5` over the 2M steps to stabilize late-stage training.
+
+
+2. **Prevent Action Saturation Directly in the Policy / Loss:**
+* Instead of just checking post-hoc whether saturation crosses `30%`, penalize extreme action magnitudes directly or bound the action distribution cleanly:
+* If using SB3's `DiagGaussianDistribution` (`MLP [64, 64]` with `tanh`), actions near $\pm 1.0$ happen when the policy mean $\mu$ grows huge or `log_std` shrinks too fast.
+* **Fix:** Add a small **action-magnitude regularization penalty** ($-\alpha \Vert{}a\Vert{}^2$, e.g., $\alpha = 0.005$) to the reward or policy loss, or clamp `log_std` (`log_std_init=-0.5` with a minimum floor) so the generator preserves smooth, graduated difficulty adjustments even at 2M+ steps.
+
+
+
+
+3. **Pair the New `time-per-room` Input (Chapter 10) with Frame Stacking or GRU:**
+* You noted that `FYP-2` will add a **`time-per-room` input** (a strong behavioral proxy for player `skill` and `reflex`).
+* Because single-floor room times fluctuate randomly, feed a **short history window (e.g., `VecFrameStack(n_stack=3)` or `4`)** of observations into your `[64, 64]` MLP. With $\gamma = 0.8$, a 3-floor history window matches the policy's effective planning horizon without needing heavy recurrent tuning.
+
+
+4. **Test Interactions via Multi-Seed Grid / Bayesian Search (Fixing the OFAT Limit):**
+* One-factor-at-a-time (OFAT) sweeps miss interactions—for instance, `gamma=0.8` + `n_epochs=15` + `action_penalty` might outperform changing `gamma` alone.
+* For your final `FYP-2` model, run **3–5 seeds** (up from 2) on your top 2–3 combined candidates and select the checkpoint using a **composite score** (Validation Reward minus an Action Saturation penalty) so you don't accidentally pick a seed sitting at `29%` saturation.

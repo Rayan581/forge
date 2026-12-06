@@ -2,7 +2,7 @@
 \label{chap:design}
 
 \section{System Architecture Overview}
-Project FORGE has a modular, multi-tier decoupled architecture that runs on client hardware with zero external runtime dependencies. As Figure~\ref{fig:sys_arch} shows, the game is organized into four layers. A fifth, offline layer in Python trains and explains the models (Section~\ref{sec:revised_arch}):
+Project FORGE's architecture is a decoupled, multi-tiered, modular, and runs entirely on client hardware without any external runtime requirements. As shown in Figure~\ref{fig:sys_arch}, the game is divided into four layers. There is an additional fifth layer in Python that performs offline training and explanation (Section~\ref{sec:revised_arch}).
 \begin{enumerate}
     \item \textbf{Presentation \& Input Layer:} Handles player keyboard/mouse input, camera positioning, trauma screen shake, floating combat text, and the real-time supervisor Defense Telemetry Overlay.
     \item \textbf{Core Gameplay Engine Layer (Godot 4.7):} Runs the 2D kinematic physics, player state transitions (idle, run, attack, dash), adversary finite state machines, hazard hitboxes, and projectile life-cycles.
@@ -23,8 +23,8 @@ The main responsibilities of the core engine components are listed below:
     \item \textbf{\texttt{Main.gd}:} The central gameplay controller. It coordinates room transitions, scene loading, camera attachment, player death and respawn cycles, trauma camera shake dampening, and inter-floor progression.
     \item \textbf{\texttt{DifficultyManager.gd}:} Links the raw game parameters to the AI policy. It manages the 5-floor cold-start calibration, scales parameters deterministically under Static Baseline mode, normalizes telemetry observations ($s_t$), and denormalizes PPO actions ($a_t$) into concrete bounds.
     \item \textbf{\texttt{DungeonGenerator.gd}:} Runs Stage 1 generation. It generates a grid of rooms by random walk with branching, opens matching doors between neighbouring rooms, picks as the Exit a room at the maximum BFS door depth from the start (ties broken towards rooms not in line with the start), gives each room its own size and corridor length, and assigns the remaining rooms Hazard, Treasure or Combat roles. Because every room is attached to an already placed room, the layout is a connected tree by construction.
-    \item \textbf{\texttt{PPOPolicy.gd}:} Contains the neural network forward pass. It loads the exported JSON weights, runs the matrix multiplications with $\tanh$ hidden activations in native GDScript, clips the linear output layer to $[-1,1]$ exactly as Stable-Baselines3 does for a deterministic action, and switches to a deterministic heuristic fallback if the weights are missing or cannot be parsed.
-    \item \textbf{\texttt{TelemetryLogger.gd} and \texttt{telemetry/}:} Works as an event-driven telemetry sink fed by \texttt{Main.gd}. It writes through a \texttt{TelemetryBackend} interface: \texttt{SqliteBackend} (godot-sqlite, \texttt{schema.sql} with migrations, \texttt{queries.sql}) or \texttt{JsonBackend} as a fallback. Accumulates damage dealt, damage taken, deaths, kills, pickups and hazard hits, and at the end of Floor 5 computes $CR_0$ and the training-scale calibration averages that seed $s_0$.
+    \item \textbf{\texttt{PPOPolicy.gd}:} performs the neural network forward pass; it reads the JSON exported weights, runs the matrix multiplications with the $\tanh$ hidden activations in GDScript natively, clips the output of the final linear layer to $[-1,1]$ identical to how Stable-Baselines3 does for the action, and uses a deterministic fallback strategy if the weights are either not present or could not be parsed.
+    \item \textbf{\texttt{TelemetryLogger.gd} and \texttt{telemetry/}:} Works as an event-driven telemetry sink which receives data from \texttt{Main.gd}. It writes through a \texttt{TelemetryBackend} interface: \texttt{SqliteBackend} (godot-sqlite, \texttt{schema.sql} with migrations, \texttt{queries.sql}), or \texttt{JsonBackend} as fallback. It logs damage done, damage taken, death, kills, pickups and hazard hits, and at the end of Floor 5 calculates $CR_0$ as well as the training-scale calibration averages which seed $s_0$.
     \item \textbf{\texttt{Enemy.gd}, \texttt{ProjectileFireball.gd}, \texttt{SlamShockwave.gd}:} The five enemy archetypes (Table~\ref{tab:archetypes}). \texttt{Room.gd} samples an archetype per spawn slot from the current mix.
     \item \textbf{\texttt{ui/ConsentScreen.gd}, \texttt{ui/FloorRating.gd}, \texttt{ui/PauseMenu.gd}, \texttt{GameSettings.gd}, \texttt{BuildInfo.gd}:} Playtest features: consent, the 1--5 rating, pause, and the playtest/dev build split (playtest builds hide the Defense Overlay).
 \end{itemize}
@@ -54,12 +54,12 @@ where:
     \item $s_{\text{hp}}, s_{\text{dmg}}, s_{\text{haz}}, s_{\text{rooms}}$: Min--max normalized current values of the enemy health, enemy damage, hazard density and room count parameters (range $[0,1]$, Table~\ref{tab:param_ranges}).
     \item $s_{\text{level}} = \text{clamp}(l_{\text{current}} / 10.0, 0, 1)$: Run progression depth.
 \end{itemize}
-For the first adaptive floor, $s_0$ uses the same scales, but the three player signals are weighted averages over the five calibration floors (Equation~\ref{eq:s0_seed}); calibration floors with 3--5 rooms are rescaled to the 6-room convention used in training.
+In the case of the first adaptive floor, $s_0$ makes use of identical scales; however, the three signals representing player input are weighted averages across five calibration floors (Equation~\ref{eq:s0_seed}), with the calibration floors having three to five rooms appropriately adjusted to the 6-room convention used during the training process.
 
-Two facts matter for the explanations later in the chapter. First, the observation is the \emph{last floor only}; there is no long-term player profile yet. Second, the policy does not see enemy speed, aggro, scarcity or archetype complexity, even though it sets them. The simulator's cold start uses an unweighted mean of raw times, while the game uses weighted, rescaled means; this small mismatch is listed in Section~\ref{sec:limitations}.
+There are two facts worth keeping for the explanation that follows in this chapter. First, the observation is \emph{last floor only}; this implies that a player profile for the duration of the study is lacking at this point. Second, the policy disregards enemy speed, aggro, scarcity, and complexity (which is not a very useful way of doing things). When the simulator performs its cold start calculation, it calculates an unweighted mean of unprocessed data. The real game, however, is able to process such a calculation through a weighted and rescaled average. As stated above, this small discrepancy was noted in Section~\ref{sec:limitations}.
 
 \subsection{Action Vector Contract ($a_t \in [-1, 1]^8$)}
-The PPO actor outputs an 8-dimensional action $a_t \in [-1, 1]^8$. Since Final-1 the 8th output, archetype complexity, sets the mix of five enemy types (it was added when the Brute, Skirmisher and Swarmer were built). \texttt{DifficultyManager.gd} maps the first seven outputs to engine values with Equation~\ref{eq:denorm} and Table~\ref{tab:param_ranges} (room count is rounded):
+The PPO actor outputs an 8-dimensional action vector $a_t \in [-1, 1]^8$. After Final-1 the 8th output, the complexity of the archetype affects how the five enemy types (Brute, Skirmisher, Swarmer) mix in the world. \texttt{DifficultyManager.gd} transforms the first seven outputs into the engine variables using Equation~\ref{eq:denorm} and Table~\ref{tab:param_ranges} (room count is rounded).
 \begin{equation}
 P_k = \text{low}_k + \left( \frac{a_k + 1.0}{2.0} \right) \cdot (\text{high}_k - \text{low}_k)
 \label{eq:denorm}
@@ -93,11 +93,11 @@ p_i = 0.85 \cdot \text{softmax}_i\!\left(-\frac{|L_i - c|}{0.25}\right) + \frac{
 \end{equation}
 A low $c$ gives mostly Crawlers and Swarmers; a high $c$ gives mostly Brutes and Skirmishers. Calibration floors set an explicit mix instead.
 
-Two settings are \emph{not} part of the action. \texttt{enemy\_count\_scale} is used only on calibration floors and is forced to $1.0$ on PPO floors. \texttt{ranged\_enemy\_ratio} is no longer set separately; it is the Pyromancer share of the mix. A legacy 7-output policy file is still accepted; the game then derives $a_7$ from the linear difficulty score.
+Two different settings can be \emph{not} part of the action. \texttt{enemy\_count\_scale} is only $1.0$ during calibration; otherwise it's part of the PPO. \texttt{ranged\_enemy\_ratio} isn't a setting on its own anymore - it's how much the Pyromancer adds. An old-style 7-output policy is still supported, and it will generate $a_7$ using the difficulty score.
 
 \subsection{PPO Training Reward Function (simulator v3, Mid-1)}
 \label{sec:reward}
-The policy is trained in a custom Gymnasium environment (\texttt{DungeonDifficultyEnv}, simulator v3) against a simulated player with a hidden skill, reflex and tactics value. One episode is 30 adaptive floors after a simulated cold start. The per-floor reward, as coded in \texttt{reward\_fn} of \texttt{train\_ppo\_difficulty.py}, is:
+The agent is trained in a custom Gymnasium environment (\texttt{DungeonDifficultyEnv}, simulator v3) against a simulated player that has unknown skill, reflex and tactics. An episode consists of 30 adaptive floors following a simulated cold start. The per-floor reward function is defined as in \texttt{reward\_fn} of \texttt{train\_ppo\_difficulty.py}, and looks like
 \begin{equation}
 \begin{aligned}
 R_t = {} & 1 - \min\!\left(2, \tfrac{|\bar t_{room} - 7.5|}{7.5}\right) - 0.5\,n_{deaths} - \text{pen}_{pace} \\
@@ -116,9 +116,9 @@ In plain words:
     \item \textbf{Hit severity and healing cover (v3 priors):} low-reflex players should take smaller hits; players with weak resource management should get more healing.
     \item \textbf{Balance and smoothness:} small penalties for extreme settings and for large changes from one floor to the next.
 \end{itemize}
-\textbf{Limitation we state openly:} the room-count, mix, severity and cover terms use the simulated player's \emph{hidden} skill, reflex and tactics, which the policy never sees. So part of the personalisation is built into the reward by design; the policy still has to infer the player from its 8 observations. The calibrated simulator sim-v4 (Section~\ref{sec:revised_arch}) replaces the hand-written player with one learned from real data, and its reward drops these hidden-trait terms in favour of the Judge (Equation~\ref{eq:reward_v4}).
+\textbf{Limitation we state openly:} room count, mix, severity, and cover terms all use the simulated player's \emph{hidden} skills, reflexes, and tactics, traits which the policy never observes. Therefore some personalisation is embedded into the reward through design; the policy still has to infer the player from the eight observations it makes. The calibrated simulator, sim-v4 (Section~\ref{sec:revised_arch}), which replaces the hand-coded player with one learned from the real data, drops the terms for hidden traits in reward in place of the Judge (Equation~\ref{eq:reward_v4}).
 
-Training settings (\texttt{make\_model}): MLP $[64, 64]$ with $\tanh$, 8 parallel environments $\times$ 512 steps, batch 512, 10 epochs, learning rate $3\times10^{-4}$ decaying to $3\times10^{-5}$, $\gamma = 0.9$, GAE $\lambda = 0.9$, entropy coefficient 0. The shipped policy was selected from 3 seeds $\times$ 1M steps by reward on a separate validation set.
+Training Configuration (\texttt{make\_model}): MLPer $[64, 64]$ in $\tanh$, 8 parallel environments $\times$ 512 steps, batch of size 512, 10 epochs, learning rate $3\times10^{-4}$ going down to $3\times10^{-5}$ $\gamma = 0.9$. GAE $\lambda = 0.9$, entropy 0. The shipped policy was chosen from 3 seeds $\times$, 1M steps in reward on a different validation set.
 
 \section{Architecture Decisions and Technical Rationale}
 
@@ -127,14 +127,14 @@ An important architectural choice was how to run policy inference: through an ex
 \begin{itemize}
     \item \textbf{Trade-off Analysis:} External Python requires end users to install Python, PyTorch and other dependencies, which makes deployment hard. ONNX runtimes require platform-specific C++ binaries for Windows, Linux, and WebAssembly, which creates portability risks.
     \item \textbf{Decision:} We implemented the matrix multiplications of the MLP ($\text{Input: 8} \rightarrow \text{Hidden: 64} \rightarrow \text{Hidden: 64} \rightarrow \text{Output: 8}$) directly in pure GDScript within \texttt{PPOPolicy.gd}.
-    \item \textbf{Rationale:} Inference runs only once per floor transition, so the computational cost is negligible (mean $0.258$\,ms, p95 $0.355$\,ms for the shipped 8-output policy; weights file 113\,KB, CI limit 120\,KB), and the game needs no external DLLs, so it runs on every platform Godot exports GDScript to.
+    \item \textbf{Rationale:} Inference runs once per floor transition only, and thus, the computation overhead is minimal (mean $0.258$\,ms, p95 $0.355$\,ms for the shipping version of the 8-output policy; weights file 113\,KB, CI limit 120\,KB). Additionally, the game does not need to use any external DLLs; it works on all the platforms Godot compiles GDScript for.
 \end{itemize}
 
 \subsection{Decision 2: Two-Stage Decoupled Generation vs. End-to-End PCGRL}
 In standard \texttt{gym-pcgrl}, an RL brush places walls and enemies at the same time, which often produces disconnected or impassable levels.
 \begin{itemize}
     \item \textbf{Decision:} FORGE strictly decouples spatial layout generation (Stage 1) from combat encounter difficulty adaptation (Stage 2).
-    \item \textbf{Rationale:} Decoupling makes connectivity a property of the construction: Stage 1 produces a spanning tree of rooms (checked by a breadth-first search regression test in CI) before Stage 2 populates enemies, so a player's failure is never caused by a disconnected layout. This covers room-to-room connectivity only; traversability inside rooms (e.g., hazard placement) is not formally checked.
+    \item \textbf{Rationale:} Decoupling makes connectivity a property of the construction: Stage 1 produces a spanning tree of rooms (verified by a breadth-first search regression test in CI) that is connected and Stage 2 populates enemies, so the failure of the player is never attributed to disconnected room layout. This provides room to room connectivity only and traversability inside a room (e.g., hazard placements) is not verified.
 \end{itemize}
 
 \subsection{Decision 3: Trauma-Based Non-Linear Camera Shake}
@@ -147,7 +147,7 @@ where trauma $T \in [0, 1]$ decays linearly at $3.6$ trauma units per second (a 
 
 \section{Revised Architecture for Final-1}
 \label{sec:revised_arch}
-The committee asked for a Judge learned from player data, and the Mid-1 results showed that a hand-written simulated player limits what PPO can learn. We therefore revised the ML side of FORGE. The game-side contract does not change: the policy still reads the 8 observations and writes the 8 settings, so the Godot client needs no change when the policy is retrained.
+The committee requested the Judge to be trained with player data and Mid-1 results showed that a hand-written simulated player limits the knowledge PPO can have. We therefore decided to revise the ML part of FORGE. The game-side contract remains the same: the policy continues to read the 8 observations and write the 8 settings. The Godot client remains unchanged.
 
 \textbf{Notation.} $x$ is the 8-D observation (Section~\ref{sec:obs_contract}); its first three entries are the player's results (time, deaths, damage). $y$ is the 8-D difficulty configuration (the action, mapped to game values).
 
@@ -183,8 +183,8 @@ Unchanged interface: an MLP $8 \rightarrow 64 \rightarrow 64 \rightarrow 8$ with
     \item \textbf{Purpose:} replace the hand-written player formulas in the simulator with a model of how real players respond to a configuration.
     \item \textbf{Input:} the configuration $y$, a skill estimate (an exponential moving average of a competence score from previous floors, $\alpha = 0.3$), and the results of the last floors.
     \item \textbf{Output:} predicted time per room, deaths and damage, as a mean \emph{and} a noise scale, so the simulated player stays random and PPO cannot overfit one fixed response.
-    \item \textbf{Grey-box:} because real data is small, the simulator v3 formulas are kept as a base and the network learns only a correction on top of them. Harder settings must not make the predicted results better (monotonic behaviour, checked by response sweeps).
-    \item \textbf{Validation:} split by player, never by floor, to avoid leakage. Results are in Section~\ref{sec:mlp1_impl} and Table~\ref{tab:mlp1}: MLP1 beats the base formulas on damage but not on time or deaths, so it is a pilot calibration until more players have played.
+    \item \textbf{Grey-box:} because the real data is scarce, the simulator v3 formulas are preserved as a basis and the network is made to only learn corrections over them. Harder scenarios should not yield improved forecasts (monotonic behavior, validated via response sweeps).
+    \item \textbf{Validation:} divided by players, not floors, to prevent any leak. Results can be found in section~\ref{sec:mlp1_impl} and Table~\ref{tab:mlp1}: MLP1 performs better than base formulas on damage, but not time or deaths, and so this is just a pilot until the sample of players grows.
 \end{itemize}
 
 \subsection{Judge}
@@ -199,7 +199,7 @@ Unchanged interface: an MLP $8 \rightarrow 64 \rightarrow 64 \rightarrow 8$ with
 \end{itemize}
 
 \subsection{Policy SHAP}
-Judge contributions answer ``why is this configuration hard?''. Policy SHAP answers ``why did the generator choose this configuration for this player?''. It runs on the PPO actor itself (deterministic mean action), so no new model is trained. With only 8 inputs, exact Shapley values need just $2^8 = 256$ input subsets per output; missing inputs are filled from a background set of real observations. It runs offline (Figure~\ref{fig:policy_shap}); showing it in the Defense Overlay is planned for FYP-2. The two explanation layers are kept separate in the UI and in the report.
+Judge Contribution Answer: `` Why is this configuration difficult? ''Policy SHAP Answer: `` Why did the generator pick this configuration for this player? ''This runs via the PPO actor, which performs deterministic mean action, which avoids the training of a new model altogether. With just 8 inputs in play, it is only required to compute $2^8 = 256$ input subsets for every output where missing inputs are filled in by drawing upon a background set of observed data from real play (background set). It runs off-line (Figure~\ref{fig:policy_shap}); placing it in the Defense Overlay is part of the FYP-2 planning. The two explanation layers (Shapley value layer and Policy SHAP layer) are kept separated, both visually and in the report.
 
 \subsection{Risks of the Revision and What Happened}
 \begin{itemize}
@@ -246,7 +246,7 @@ Figure~\ref{fig:class_diagram} shows the UML class diagram with the key classes,
 \end{figure}
 
 \section{Data Design and Telemetry Schema}\label{sec:sqlite_schema_sec}
-Since Final-1 the game stores telemetry in an SQLite database, \texttt{user://forge\_telemetry.db}, written by \texttt{SqliteBackend.gd} (godot-sqlite plugin). The schema lives in \texttt{telemetry/schema.sql} (version 2, with migrations) and all SQL statements in \texttt{telemetry/queries.sql}. If the plugin is missing, \texttt{JsonBackend.gd} writes \texttt{user://session\_telemetry.json} instead, and an old JSON history is imported once. Figure~\ref{fig:erd} shows the tables and Table~\ref{tab:sqlite_schema} the main columns.
+From version Final-1 the game starts collecting telemetry in an SQLite database \texttt{user://forge\_telemetry.db}, created by \texttt{SqliteBackend.gd} (godot-sqlite plugin). The schema is located at \texttt{telemetry/schema.sql} (version 2 and has migrations), and SQL statements in \texttt{telemetry/queries.sql}. If the plugin is absent, \texttt{JsonBackend.gd} writes \texttt{user://session\_telemetry.json}, and it then imports a JSON history from the old version, if needed. Figure~\ref{fig:erd} gives the list of tables and Table~\ref{tab:sqlite_schema} the main columns of the tables.
 
 \begin{figure}[!htbp]
 \centering
@@ -304,7 +304,7 @@ Figure~\ref{fig:activity_session} shows the lifecycle of a gameplay session, fro
 \end{figure}
 
 \subsection{Sequence Diagram: Inter-Floor Telemetry and Adaptation Cycle}
-Figure~\ref{fig:seq_diagram} traces the message exchange when the player leaves a floor: calibration floors 1--4 only record telemetry, floor 5 computes $CR_0$ and seeds the first PPO action from the weighted calibration records ($s_0$, Equation~\ref{eq:s0_seed}), and floors 6 and above run one PPO step per floor.
+The flow in figure~\ref{fig:seq_diagram} shows the communication exchange between the client and a server when the client leaves a floor. The floors used for calibration, i.e. floors 1 to 4, only send telemetry data. Floor 5 performs $CR_0$ and creates the seed to initialize PPO actions using the calibrated records ($s_0$ via equation~\ref{eq:s0_seed}). On floors above five, one PPO iteration is run.
 
 \begin{figure}[!htbp]
 \centering
@@ -324,7 +324,7 @@ Figure~\ref{fig:state_enemy} shows the finite state machines of the two adversar
 \end{figure}
 
 \subsection{The Five Enemy Archetypes}
-Table~\ref{tab:archetypes} summarises the five archetypes in \texttt{Enemy.gd}. Each enemy's stats are the floor's base value times its archetype multiplier. The numbers on the right are at the Intermediate preset (HP 60, damage 20, speed 130, aggro 250). Figure~\ref{fig:state_enemy} still shows only the two Mid-1 archetypes and must be redrawn.
+Table~\ref{tab:archetypes} provides a summary of five archetypes from \texttt{Enemy.gd}. Each enemy has their statistics calculated using their archetype multiplier times the value of the base for the floor. The values to the right are using the Intermediate difficulty parameters (HP 60, damage 20, speed 130, aggro 250). Note that Figure~\ref{fig:state_enemy} only shows two of the Mid-1 archetypes. The rest of the archetypes will be displayed once it is properly redrawn.
 
 \begin{table}[!htbp]
 \centering
@@ -343,4 +343,4 @@ Swarmer & 0.35 / 0.45 / 1.15 & 21 / 9 / 150 & One spawn slot is a pack of 3 that
 \bottomrule
 \end{tabular}
 \end{table}
-In the exit room, when enemy health is 85 or more, one Brute becomes an ``apex champion'' ($\times1.7$ HP, $\times1.25$ damage). This happens on Floor 5 and also on any adaptive floor with high health, and the simulator does not model it (Section~\ref{sec:limitations}).
+On exiting the room, when the enemy health is above 85, one Brute evolves into an ``apex champion'' ($\times1.7$ HP, $\times1.25$ damage). This occurs on Floor 5, as well as on any adaptive floor which features high enemy health, but is not modeled in the simulation (Section~\ref{sec:limitations}).

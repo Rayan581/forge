@@ -31,7 +31,7 @@ Manual & Feel, visuals, playtest & Dev and playtest builds & Team laptops, teste
 \end{table}
 
 \section{Test Cases}
-Table~\ref{tab:test_cases} lists the main test cases with their input, expected result and actual result. TC-01 to TC-10 come from Mid-1 and were re-run on the final build; TC-11 to TC-24 are new. Appendix~\ref{app:test_cases} gives the step-by-step procedure for selected cases and maps every case to its test file.
+The Table~\ref{tab:test_cases} gives an idea of the various test cases along with their input, expected and actual results. TC-01 to TC-10 are taken from Mid-1 (Mid-Term-1) that were run again on the final build, while TC-11 to TC-24 are the new test cases. Appendix~\ref{app:test_cases} contains detailed instructions for certain cases, and it also shows the mapping between the test case file and the test case itself.
 
 \begin{longtable}{p{0.06\textwidth}p{0.20\textwidth}p{0.22\textwidth}p{0.24\textwidth}p{0.17\textwidth}}
 \caption{Test cases with input, expected and actual results}\label{tab:test_cases}\\
@@ -73,8 +73,8 @@ Table~\ref{tab:test_cases} lists the main test cases with their input, expected 
 \label{sec:test_results}
 All automated tests were run on 4 Dec 2026 on the team laptop (Intel i7-13650HX, 16\,GB RAM, Windows 11, Godot 4.7.2, Python 3.12) against the demo build.
 \begin{itemize}
-    \item \textbf{Godot:} 22 of 23 headless scripts pass, with 578 individual checks where the script prints a count. The solvability harness checked 4,000 layouts, all reachable. The one failing script is \texttt{benchmark\_inference.gd}. It still asserts 7 policy outputs, while the shipped policy has 8. Its timing results are valid (DEF-20).
-    \item \textbf{Python:} 199 of 204 \texttt{pytest} tests pass. All tests of the new pipeline (\texttt{ml/tests}) pass. The 5 failures are in \texttt{test\_sb3\_parity} (2) and \texttt{test\_sim\_v3} (3). They compare the shipped policy with the sim-v3 model files it replaced, so they must be pointed at the Pilot 2 run (DEF-20).
+    \item \textbf{Godot:} Twenty two out of twenty three headless scripts passed, with 578 individual checks where the script would print a count. The solvability harness checked 4000 layouts, all of which were reachable. The one script which failed to pass was \texttt{benchmark\_inference.gd}. Although its timing results are considered valid (DEF-20), it is asserting 7 policy outputs to only 8 present in the shipped policy.
+    \item \textbf{Python:} out of \texttt{pytest} tests pass. The 5 failures are in \texttt{test\_sb3\_parity} (\texttt{ml/tests}) and \texttt{test\_sim\_v3} (). They are comparisons between the shipped policy and the sim-v3 model files it was meant to replace, so they must be run against the Pilot 2 run (DEF-20).
 \end{itemize}
 
 \begin{itemize}
@@ -102,7 +102,7 @@ Training average & 22.0 & 0.378 & 0.298 \\
 \end{tabular}
 \end{table}
 
-MLP1 improves the damage prediction by 29\% over the base formulas, but not time or deaths, and its 80\% intervals cover 76\% (time), 86\% (deaths) and 67\% (damage) of real outcomes. Harder settings never improved the predicted outcome for any test point (monotonicity violations: 0\% for deaths and damage, 2.4\% for time). With 6 players, MLP1 is a pilot calibration, not a validated player model.
+MLP1 performs a 29\% improvement in damage prediction compared to base formulas, but is not effective with respect to time or deaths; its 80\% predictive intervals include 76\% (time), 86\% (deaths) and 67\% (damage) actual outcomes. Harder settings never led to improvement in prediction outcome with respect to any of the test points, and violated monotonicity (i.e., no improvement of prediction with respect to deaths and damage or an improvement of prediction of time prediction: 0\%, 0\% for deaths/damage and 2.4 for time). With 6 players, MLP1 does not yet constitute a validated player model, but only a pilot calibration.
 
 \subsection{Judge}
 \label{sec:judge_results}
@@ -179,8 +179,7 @@ sim-v3 & \textbf{FORGE, Pilot 2 (shipped)} & 0.285 & 0.188 & 0.000 & 0.500 & non
 
 \subsection{PPO Hyperparameter Sweep}
 \label{sec:hparam}
-The Mid-1 feedback asked for hyperparameter tuning. Before this, only the reward weights had been tuned (Judge skill slope 0, 0.5 and 0.8 in 250k-step trials) and the Judge's model and regularisation had been chosen by cross-validation over 17 models (Table~\ref{tab:judge_bench}); the PPO settings themselves were the sim-v3 recipe. We therefore ran a one-factor-at-a-time sweep around that recipe on sim-v4, keeping the player model, the Judge and the reward of Pilot 2 fixed so that only PPO settings change~\cite{adkins2024sensitivity, bouftini2026ppo}.
-\textbf{Setup.} 13 settings (the baseline and 12 one-factor changes) $\times$ 2 seeds $\times$ 1M steps, the same budget as Pilot 2, on a laptop CPU (Intel i7-13650HX, 16\,GB RAM, Python 3.12, PyTorch 2.15 CPU, Stable-Baselines3 2.9.2; 141 minutes for the 26 runs, 2 in parallel). The score is the validation reward per floor over 100 held-out episodes of 30 floors with random skill and skill shifts (higher is better); a random policy scores $-1.02$. Pilot 2's own models score $-0.325$ with the same evaluation, so the baseline reproduces the shipped recipe. The script is \texttt{ml/sweep\_ppo.py}.
+According to the Mid-1 feedback we needed to tune hyperparameters. Prior to this, we had only tuned the reward weights (Judge skill slope 0, 0.5 and 0.8 for 250k steps) and the Judge's model and its regularisation had been selected from a set of 17 models via cross-validation (Table~\ref{tab:judge_bench}); the PPO settings themselves were the sim-v3 recipe. We hence did a one-factor-at-a-time tuning of this recipe on sim-v4 keeping the player model, the Judge and the reward fixed so that only the PPO settings changed (~\cite{adkins2024sensitivity, bouftini2026ppo}). \textbf{Setup.} 13 configurations (the baseline and 12 single-factor variations) $\times$ 2 runs $\times$ 1M steps, same budget as for Pilot 2, run on a laptop CPU (Intel i7-13650HX, 16\,GB RAM, Python 3.12, PyTorch 2.15 CPU, Stable-Baselines3 2.9.2) with 26 total runs, with 2 running in parallel (totaling 141 minutes). The score is the validation reward per floor across 100 held-out episodes of 30 floors using a random skill and skill shifts with random policy scoring being $-1.02$. Pilot 2's own models score $-0.325$ on the same evaluation meaning the baseline reproduces the shipped recipe. The script is \texttt{ml/sweep\_ppo.py}.
 
 \begin{table}[!htbp]
 \centering
@@ -257,7 +256,7 @@ All three generators produce only solvable layouts. FORGE's layouts are the most
 \end{itemize}
 
 \section{Acceptance Testing / Validation}
-Table~\ref{tab:acceptance_criteria} and Table~\ref{tab:success_criteria} give the Final-1 status of each acceptance criterion and success criterion. All implemented requirements pass their automated tests. Six players (179 floors, 165 rated) used the playtest build; their sessions are the real data used above. A structured user acceptance test with 10 participants is scheduled for FYP-2.
+Table~\ref{tab:acceptance_criteria} and Table~\ref{tab:success_criteria} present the Final-1 evaluation of each Acceptance and Success criteria. All implemented Requirements passed their automated testing. Six users (179 floors, 165 rated) played the playtest build; their usage sessions are the real world session statistics used earlier.
 
 \section{Edge and Failure Cases}
 \begin{enumerate}
@@ -266,7 +265,7 @@ Table~\ref{tab:acceptance_criteria} and Table~\ref{tab:success_criteria} give th
     \item \textbf{SQLite plugin missing:} telemetry falls back to JSON (TC-12).
     \item \textbf{Consent declined:} nothing is recorded and no rating is asked (TC-14).
     \item \textbf{Many deaths on one floor:} a floor with 10 deaths pushed the Judge's input far outside its training range and showed 4.3 stars; the input is now capped (DEF-13).
-    \item \textbf{Slow but clean play:} the shipped policy reads a slow floor as a weak player, because its time input is total time capped at 90\,s. On the 30 Nov session it never raised difficulty after a death (0 of 4) and never lowered it by more than 3 points after a clean floor (0 of 31), but a 179\,s floor with 82\% damage dropped the score from 56 to 45. Time per room is used in the next retrain.
+    \item \textbf{Slow but clean play:} the policy that the shipped policy reads a slow floor as a weak player because it uses total time capped at 90\,s. In the 30 Nov session, it never raised difficulty after a death (0 of 4) or ever reduced difficulty by more than three points after a clean floor (0 of 31); however, even though a 179\,s floor with 82\% damage caused the score to go from 56 to 45. Time per room is used for retraining.
     \item \textbf{Boss shortcut used early:} the boss floor took Floor 1's weak settings; fixed (DEF-14).
     \item \textbf{Overlay changes during play:} floors changed by hand are flagged \texttt{manual\_override} and left out of all training data.
 \end{enumerate}
@@ -300,4 +299,4 @@ DEF-01 to DEF-09 were fixed before Mid-1 (see the Mid-1 report). Defects found i
 \end{longtable}
 
 \section{Current Validation Status}
-Validated: every implemented feature has an automated test that passes; the Judge and MLP1 are validated on held-out real players; the shipped policy passes the exploit check and beats the BSP and static baselines on fit and pace error in the simulator fitted to real players. Not yet validated: any controlled comparison with human players, which is the FYP-2 user study (Chapter~\ref{chap:fyp2}). Threats to validity are summarised in Section~\ref{sec:limitations}.
+Verified: every feature that has been implemented has an automatically validated test that passes; the Judge and MLP1 have passed validation based on testing against real players; the policy that shipped passes the exploit check, and beats the BSP and static baselines in terms of fit and pace error, as verified using a simulator calibrated against real players. Not verified: any comparison with human players, which would be the FYP-2 user study (Chapter~\ref{chap:fyp2}), though threats to validity are detailed in Section~\ref{sec:limitations}.

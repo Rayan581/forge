@@ -8,7 +8,7 @@ Project FORGE was defended at the FYP Proposal Defense before the Evaluation Com
 \textbf{Committee Summary (excerpt; full text in Appendix~\ref{app:action_reg}):} \textit{``Good project. Good presentation and demonstration. \ldots\ The game's aesthetics should be improved. \ldots\ Extend the literature review to comprehensively cover Dynamic Difficulty Adjustment (DDA)\ldots\ Strengthen the technical justification for PPO\ldots\ Define and validate the judge model using empirical player data\ldots\ Clearly distinguish procedural level generation from difficulty adaptation and demonstrate the benefit of the closed-loop adaptive approach over a strong non-adaptive procedural-generation baseline\ldots\ Specify measurable acceptance criteria\ldots\ Document risks, fallback strategies, and ethical considerations.''}
 \end{quote}
 
-After Mid-1 the committee's guidance was that the Judge model and its explanation should be delivered at FYP-1 Final rather than FYP-2. We therefore swapped two items: the Judge and SHAP moved into Final-1, and the in-run equipment shop moved to FYP-2 Mid.
+Mid-1 guidance from the committee was that the model and explanation should be given to Final-1 rather than Final-2, so we have moved the two elements: the Judge and SHAP to Final-1 and the in-run equipment shop to Final-2 Mid.
 
 The supervisor's written feedback on Mid-1 was:
 \begin{quote}\small
@@ -18,7 +18,7 @@ The supervisor's written feedback on Mid-1 was:
 We answered each point: recent (2024--2026) work was added to the review (Section~\ref{sec:recent_lit}); the reward was redesigned around a Judge learned from players' ratings and is now explained term by term with a worked example (Section~\ref{sec:pilot2}); and a PPO hyperparameter sweep was run (Section~\ref{sec:hparam}). These items, together with the supervisor's meeting requests, are tracked in the Panel Action Register (Form~\#10, Appendix~\ref{app:form10}).
 
 \section{Proposal Action Register}
-Table~\ref{tab:action_register} maps every committee directive to what we did, its status at Final-1 and where the evidence is. Seven directives are complete, and three are partly complete because their remaining part (player powers, and measures of the player's experience with real players) belongs to FYP-2.
+In Table~\ref{tab:action_register}, the relationship of every committee directive and what was done about it, what the status was at Final-1, and the location of evidence for the actions that were taken are outlined. Seven directives are complete and three are only partially complete (player powers and measures related to player experience with real players in the case of FYP-2).
 
 \begin{table}[!htbp]
 \centering
@@ -63,14 +63,14 @@ FORGE follows an iterative plan with five evaluation gates over two semesters:
 \end{itemize}
 
 \section{Iteration 1 Plan (Weeks 1--6, Proposal and POC Spike)}
-Goal: check the core idea, that a policy trained offline can control difficulty inside Godot. Delivered a prototype with placeholder shapes, a 3-room layout, a first training script that exports JSON weights, and basic telemetry. Outcome: GDScript can run the forward pass with no external runtime.
+Goal: to validate the core notion of having a policy that was trained offline and could manage complexity in Godot. Developed a prototype utilizing placeholder forms, a 3 room layout, and an initial training script that exported JSON weights, with basic telemetry. Result: GDScript runs the forward pass without the need of an external runtime.
 
 \section{Iteration 2 Plan (Weeks 7--10, Mid-1)}
-Goal: answer the committee's first directives. Delivered pixel-art sprites, camera shake and damage numbers; the Ranged Pyromancer and the dodge roll; the five-floor calibration with $CR_0$; the static $+8\%$ mode; and a GitHub Actions CI pipeline with headless Godot.
+Goal: respond to the committee’s first instructions. I have completed delivering pixel art sprite, camera shake, and damage numbers; the Ranged Pyromancer and the dodge roll; a 5 floor calibration with $CR_0$; $+8\%$ static mode and GitHub Actions with headless Godot CI.
 
 \section{Iteration 3 Plan (Weeks 11--14, Final-1)}
 \label{sec:iter3_plan}
-Goal: learn and explain the Judge, make the policy personalise all its outputs, and prepare a fair comparison with non-adaptive baselines. The plan has three parallel tracks (Table~\ref{tab:iter3_tracks}). The ML track is the longest chain, because each step needs the one before it.
+The objective is to learn and explain the Judge, make the policy personalise all of its outputs, and create a fair comparison with non-adaptive baselines. The plan contains three parallel tracks (Table~\ref{tab:iter3_tracks}). The ML track is the longest chain because each step needs to wait until the previous step is completed.
 
 \begin{table}[!htbp]
 \centering
@@ -144,8 +144,8 @@ Equipment shop & \textit{was} Final-1 & moved to Week 26 & Moved to FYP-2 Mid \\
 
 \section{Delays, Deviations and Recovery Plan}
 \begin{enumerate}
-    \item \textbf{Final-1 work ran about four weeks past the plan.} The planned Week 14 items were delivered between 25 Nov and 2 Dec, and the evaluation is on 10 Dec. The main cause was the revised architecture (player model, calibrated simulator, Policy SHAP), which made the ML track the critical path. \textbf{Recovery:} the engine and evaluation tracks ran in parallel, and extras such as model ensembles were dropped.
-    \item \textbf{Judge first trained on simulated data, then on real ratings.} With 29 floors from one player in mid-November, the first Judge (LightGBM) was trained on simulated floors. After two playtest rounds (6 players, 165 rated floors by 1 Dec) it was replaced by a ridge model trained on the players' own ratings, which beat LightGBM on held-out players (Section~\ref{sec:judge_impl}). Six players is still small; more players are planned for FYP-2.
+    \item \textbf{Final-1 work ran about four weeks past the plan.} The Week 14 plan items were delivered from 25 Nov till 2 Dec, with evaluation scheduled on 10 Dec. The major reason was the revised architecture (player model, calibrated simulator, Policy SHAP), which made the ML track the critical path. \textbf{Recovery:} engine and evaluation tracks ran in parallel, with extras like model ensembles being abandoned.
+    \item \textbf{Judge first trained on simulated data, then on real ratings.} With 29 floors from one player in mid-November, the first Judge (LightGBM) was trained on simulated floors. After two playtest rounds (6 players, 165 rated floors by 1 Dec), LightGBM was replaced with a ridge model trained on players' own ratings, which outperformed LightGBM on held-out players [Section~\ref{sec:judge_impl}]. Six players remain small; FYP-2 will include more players.
     \item \textbf{In-game explanation is ridge, not TreeSHAP.} Because the ridge Judge is linear, its exact contributions are computed in GDScript and shown in the game; TreeSHAP is kept for offline analysis.
     \item \textbf{The 1 Dec PPO retrains were not shipped.} One failed the exploit check and two were too flat (Section~\ref{sec:retrain_experiments}); Pilot 2 stays in the game.
     \item \textbf{Equipment shop moved to FYP-2 Mid,} swapped with the Judge, as decided after Mid-1.

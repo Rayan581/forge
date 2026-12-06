@@ -35,7 +35,7 @@ Figure~\ref{fig:use_case_diagram} shows the core use cases of Project FORGE and 
         \item At Floor 5 exit, system computes $CR_0 = \sum w_i \cdot \text{Score}_i / \sum w_i$ ($\vec{w} = [1.0, 1.5, 2.0, 2.5, 3.0]$).
         \item System builds the initial PPO observation $s_0$ from the same weighted calibration records, expressed on the policy's training scales (Equation~\ref{eq:s0_seed}), and predicts action $a_0$; $CR_0$ is shown to the player and evaluator as a summary.
         \item If Floor 5 was cleared with no deaths and with less damage taken than the player's maximum health, a sixth calibration floor, the \emph{Apex Trial}, is added before adaptation (UC-06).
-        \item Floor 6 loads with personalized parameters; closed-loop PPO adaptation governs subsequent floors. Each adaptive floor's score sets the enemy count (scale $1.0$ at score 40 to $1.3$ at 70), and a score of 60 or more adds a champion enemy.
+        \item The sixth floor begins with personalized parameters, with adaptive closed-loop PPO regulation taking place afterwards. Each adapted floor provides a score that sets an enemy count, with the range being $1.0$ at 40 score to $1.3$ at 70 score. Additionally, each score of more than 60 gives you a champion enemy.
         \item When two adaptive floors in a row score 65 or more, the final boss floor follows (UC-06).
     \end{enumerate}
     \item \textbf{Alternative Path:} If the player dies, the death is recorded in telemetry and the player respawns in the start room of the current floor after 1.2\,s; cleared rooms stay cleared and difficulty parameters are unchanged until the floor is exited.
@@ -44,7 +44,7 @@ Figure~\ref{fig:use_case_diagram} shows the core use cases of Project FORGE and 
 
 \subsection{UC-02: Combat Encounters and Tactical Evasion}
 \begin{itemize}
-    \item \textbf{Actors:} Player and the five enemy archetypes (Melee Crawler, Ranged Pyromancer, Heavy Brute, Agile Skirmisher, Swarmer; Table~\ref{tab:archetypes}). The steps below show the Crawler and Pyromancer; the other three follow the same pattern with their own telegraphs.
+    \item \textbf{Actors:} Player and the five enemy archetype: Melee Crawler, Ranged Pyromancer, Heavy Brute, Agile Skirmisher, Swarmer (Table~\ref{tab:archetypes}). The paragraphs below describe the Crawler and Pyromancer, while the other three behave identically, with each using a specific telegraph for itself.
     \item \textbf{Preconditions:} Player enters a non-cleared room containing active enemies.
     \item \textbf{Main Scenario:}
     \begin{enumerate}
@@ -79,8 +79,8 @@ Figure~\ref{fig:use_case_diagram} shows the core use cases of Project FORGE and 
     \item \textbf{Preconditions:} Playtest or dev build is running.
     \item \textbf{Main Scenario:}
     \begin{enumerate}
-        \item After the player presses Play, the consent screen explains what is recorded and asks whether this run may be recorded for research (supervisor request, 18 Nov 2026). The question is asked again at the start of every run.
-        \item After each finished floor, if the player consented, the game pauses and asks ``How hard did that floor feel?'' on a 1--5 scale (keys 1--5, Esc skips). A ``Don't ask again this run'' option stops the question until the next run.
+        \item After the Play button is pressed, there is a screen that gets users to give consent for what will be recorded and whether this instance of gameplay can be recorded in research (supervisor request, 18 Nov 2026).
+        \item When a player completes a floor, and if they agreed, then the game stops and asks ``How hard did that floor feel?'' on a scale from 1 to 5 (keys from 1 to 5, Esc skips the question). The ``Don't ask again this run'' feature stops the question until the game starts again.
         \item The rating is stored in \texttt{floors.perceived\_difficulty}; a skipped rating is stored as NULL.
     \end{enumerate}
     \item \textbf{Alternative Path:} If the player declines, nothing from that run is recorded and no rating is asked; the game plays the same.
@@ -105,7 +105,7 @@ Figure~\ref{fig:use_case_diagram} shows the core use cases of Project FORGE and 
     \item \textbf{Actors:} Player, Difficulty Manager (System).
     \item \textbf{Main Scenario:}
     \begin{enumerate}
-        \item After a clean Floor 5 (no deaths and less damage taken than maximum health) the game adds the Apex Trial, a harder sixth calibration floor, so strong players are measured above the normal calibration range.
+        \item The game gives you the Apex Trial - a sixth Floor (which serves to determine a player's skill above normal calibration), following a Floor 5 with zero kills and damage taken below player health.
         \item On adaptive floors the system tracks the floor score. After two floors in a row with score $\ge 65$ the next floor is the boss floor: 3 rooms, with a boss of $2.5\times$ health, $1.25\times$ damage and $1.6\times$ size.
         \item Defeating the boss shows the victory screen and ends the run.
     \end{enumerate}
@@ -126,14 +126,14 @@ Figure~\ref{fig:use_case_diagram} shows the core use cases of Project FORGE and 
 
 \subsection{Module 2: Reinforcement Learning and Difficulty Policy}
 \begin{itemize}
-    \item \textbf{FR-04 (PPO Action Inference):} The system shall pass an 8-dimensional normalized observation vector ($s_t$) through an embedded MLP with two hidden layers in GDScript, producing an 8-dimensional continuous action vector ($a_t \in [-1, 1]^8$). A legacy 7-output policy file shall still be accepted.
+    \item \textbf{FR-04 (PPO Action Inference):} The system shall take an 8-dimensional normalized observation vector ($s_t$) and pass it through an embedded MLP with two hidden layers in GDScript to generate an 8-dimensional continuous action vector ($a_t \in [-1, 1]^8$). A legacy policy file with 7 outputs shall still be accepted.
     \item \textbf{FR-05 (Heuristic Fallback Autonomy):} If \texttt{policy\_weights.json} is missing or corrupted, the system shall engage a deterministic heuristic policy that adjusts parameters from a linear performance signal (clearing time, deaths, damage taken) without raising unhandled exceptions.
 \end{itemize}
 
 \subsection{Module 3: Dungeon Layout and Encounter Synthesis}
 \begin{itemize}
     \item \textbf{FR-06 (Topological Connectivity):} The system shall generate connected room layouts (every room is attached to a previously placed room through a matching door pair), and the CI harness shall verify with a breadth-first search over the door graph that the exit room is reachable from the start room.
-    \item \textbf{FR-07 (Parameter Denormalization):} The system shall map normalized PPO actions ($[-1, 1]$) into bounded game engine ranges: enemy health $[20, 120]$\,HP, enemy damage $[5, 50]$, enemy speed $[60, 220]$\,px/s, aggro radius $[100, 450]$\,px, hazard density $[0.05, 0.80]$, resource scarcity $[0.10, 0.90]$, room count $[5, 9]$, and archetype complexity $c = (a_7+1)/2 \in [0,1]$, which sets the enemy mix (Equation~\ref{eq:mix}).
+    \item \textbf{FR-07 (Parameter Denormalization):} The system shall normalize all actions $[-1, 1]$ and map them into bounded game engine parameters such as enemy health $[20, 120]$\,HP, enemy damage $[5, 50]$, enemy speed $[60, 220]$\,px/s, aggro range $[100, 450]$\,px, hazard density $[0.05, 0.80]$, and resources scarcity $[0.10, 0.90]$, room number $[5, 9]$, and complexity of archetype $c = (a_7+1)/2 \in [0,1]$, which refers to how enemies are composed (see Equation~\ref{eq:mix}).
     \item \textbf{FR-14 (BSP Baseline):} The system shall offer a non-adaptive BSP layout generator that outputs the same room data as the FORGE generator, selectable as \texttt{generator\_mode = bsp}, and record the generator used in telemetry.
 \end{itemize}
 
@@ -149,8 +149,8 @@ Figure~\ref{fig:use_case_diagram} shows the core use cases of Project FORGE and 
 
 \subsection{Module 5: Judge, Player Model and Explanations}
 \begin{itemize}
-    \item \textbf{FR-13 (Learned Judge):} The system shall provide a Judge trained on players' 1--5 ratings that predicts how hard a floor will feel from its settings and the previous floor's results, report its error on held-out players against the hand-weighted formula, run inside the game, and fall back to the rescaled formula if its file is missing.
-    \item \textbf{FR-15 (Player Model and Calibrated Simulator):} The system shall provide a player model (MLP1) trained on real telemetry that predicts a player's time, deaths and damage for a given configuration, and a training environment that uses it in place of the hand-written simulator.
+    \item \textbf{FR-13 (Learned Judge):} The system shall provide a Judge trained on players' 1 to 5 ratings that predicts how heavy a floor feels given its settings and previous results, reports the error in predicting a held-out set using the hand-weighted formula, operate inside of the game, and return the rescaled formula in case its file is missing.
+    \item \textbf{FR-15 (Player Model and Calibrated Simulator):} The system shall provide a player model (MLP1) that is trained on real telemetry, and which predicts a player's time, deaths and damage for a particular configuration, as well as provide the appropriate training environment.
     \item \textbf{FR-16 (Policy SHAP):} The system shall compute, for a given observation, how much each of the 8 inputs pushed each of the 8 policy outputs up or down.
     \item \textbf{FR-17 (In-game explanation):} The Defense Overlay and the floor splash shall show the Judge's predicted rating and its main drivers for the current floor; Policy explanations in the game follow in FYP-2.
 \end{itemize}

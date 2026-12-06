@@ -13,7 +13,7 @@ Up to Final-1 (Weeks 1--14) the team completed:
 \end{itemize}
 
 \section{Work Remaining}
-Open at the time of writing: the supervisor's request to change the game's visual environment (Appendix~\ref{app:form10}), the first real-player comparison of FORGE against the baselines, and the player-experience measures. The last two are in the FYP-2 plan (Chapter~\ref{chap:fyp2}).
+Currently open: (i) the response to the supervisor's request to revisit the game's visual context (Appendix~\ref{app:form10}), (ii) the initial comparison of FORGE against the baselines based on real players, and (iii) the measures to assess player experiences. The last two items are outlined in FYP-2 (Chapter~\ref{chap:fyp2}).
 
 \section{Individual Responsibilities}\label{sec:ownership}
 \begin{itemize}
@@ -40,7 +40,7 @@ Open at the time of writing: the supervisor's request to change the game's visua
 \bottomrule
 \end{tabular}
 \end{table}
-Commit counts are from \texttt{git log --all} with mirrored duplicate commits removed (87 distinct commits in total, 26 Aug to 4 Dec 2026). A commit count shows who pushed a change, not how large it was, which is why Section~\ref{sec:ownership} also names the modules each member owns and will walk through with the supervisor.
+The number of commits reported for this period \texttt{git log --all} is obtained by removing duplicate, reflected commits (87 distinct commits between 26 August and 4 December 2026). Please note that the commit count indicates only who made a push - not the magnitude of the change (and hence why Section~\ref{sec:ownership} lists the modules that each member owns and will demonstrate for their supervisor).
 
 \section{Repository and Version Control Evidence}
 Development is in the GitHub repository \texttt{Rayan581/forge}.
@@ -76,9 +76,9 @@ Development is in the GitHub repository \texttt{Rayan581/forge}.
 FAST runs FYPs at \textbf{Level 2: AI-Assisted Development}, and all use must be disclosed. Our use so far:
 \begin{itemize}
     \item \textbf{AI-001 (30 Aug 2026, Rayan Ahmed; Google Antigravity, Gemini 3.7 Flash):} generated the first Godot prototype for the proposal defense and helped fix an input-event bug. The team debugged it and has since reworked it.
-    \item \textbf{AI-002 (15 Oct 2026, Rayan Ahmed; Claude Sonnet 4.6):} audit and refactor of the CI workflows (one test job, a reusable Godot setup action, a scene and script load check, binary checksums). The team ran the checks and corrected the checksums and paths afterwards (commits \texttt{7328844}, \texttt{9e3695d}).
-    \item \textbf{Final-1 (Oct--Dec 2026; Claude, Anthropic):} Claude sessions helped write and review code for the new archetypes, the SQLite migration, the simulators, the consent and rating screens, the Judge and ML pipeline, the final boss and tutorial, and helped draft and check this report against the code and the experiment logs. The sessions are summarised in the AI usage log and in Appendix~\ref{app:form13}.
-    \item \textbf{Human ownership:} the team set the concept, research question, requirements, success criteria and the revised architecture, reviewed every change before merging, and is responsible for the code and this report. Because a large amount of code arrived in Iteration 3, each owner will walk through their modules with the supervisor before the evaluation.
+    \item \textbf{AI-002 (15 Oct 2026, Rayan Ahmed; Claude Sonnet 4.6):} Audit and refactoring of the CI workflows (a single test job, reusable Godot setup action, a scene and a script loading validation, binary hash values). The team ran the validations and fixed checksums and pathing later (commits \texttt{7328844}, \texttt{9e3695d}).
+    \item \textbf{Final-1 (Oct--Dec 2026; Claude, Anthropic):} During these Claude sessions we worked together to write and review the code for the new archetypes, the SQLite migration, the simulators, the consent and rating screen, the Judge and ML pipeline, and for the final boss and the tutorial screen. The sessions have been summarised in Appendix~\ref{app:form13} as part of the AI usage log.
+    \item In \textbf{Human ownership:} the team was responsible for developing the concept, identifying the research questions, determining the requirements and success criteria, and revising the architecture. The team made sure all changes were reviewed before merging and accepted accountability for the code and the report. In Iteration 3 there was a lot of code, therefore each module owner will demonstrate the modules to the supervisor ahead of the evaluation.
 \end{itemize}
 
 \section{External Components and Dependencies}
@@ -139,15 +139,15 @@ Missing or corrupt policy weights & High & Low & Heuristic fallback and shape ch
 
 \section{Security and Privacy Considerations}
 \label{sec:ethics}
-The privacy rules are in Section~\ref{sec:ethics_intro} and NFR-07. In short: only gameplay numbers are stored; a random \texttt{install\_id} makes the data pseudonymous; consent is asked for every run; the game has no network code; testers send their database file by hand. The consent screen is shown after Play at the start of every run, and a declined run records nothing. Recorded databases are held by the team on one team laptop outside the repository, are used only for the project, and are deleted at the end of FYP-2 or on a participant's request. Whether a formal ethics approval is needed for the FYP-2 user study will be confirmed with the supervisor before it starts (Chapter~\ref{chap:fyp2}).
+The privacy rules are given in Section~\ref{sec:ethics_intro} and NFR-07. To summarise: only gameplay metrics are saved; a random \texttt{install\_id} ensures the data is pseudonymous; every run requires consent; and no network features exist, meaning each participant sends the database separately. Consent is prompted at the start of each run after selecting 'Play', and runs where consent was declined will show no data. The team keeps recorded data stored externally from the repository on a single laptop, for use in the project and subsequently deletes all data either by the end of FYP-2, or by a participant request. It is to be clarified with the supervisor before starting, whether a formal ethics review is necessary for the FYP-2 study (Chapter~\ref{chap:fyp2}).
 
 \section{Current Limitations}
 \label{sec:limitations}
 \begin{enumerate}
     \item \textbf{PPO evidence is mostly simulated.} No comparison of FORGE with the baselines on human players exists yet; it is the FYP-2 user study.
-    \item \textbf{Real data is six players} (175 rated floors). The Judge and MLP1 are fitted on it, so every real-data number is a pilot, and ratings from new players may be predicted worse. MLP1 beats the base formulas on damage only.
+    \item \textbf{Real data is six players} 175 rated floors). Judge and MLP1 are on it as well. Hence, every real-data number has the pilot, which may be predicted in the case of new players very poorly. MLP1 beats only basic formulas in terms of damage.
     \item \textbf{The ridge Judge is predictive, not causal,} and explains about 62\% of the variance in ratings with players held out; the hazard weight, for example, partly reflects enemy damage.
-    \item \textbf{The policy depends on the simulator.} The shipped policy (Pilot 2) was trained against MLP1 and the Judge, and the 1 Dec retrains did not improve on it (Section~\ref{sec:retrain_experiments}). Simulator and game still differ (heal size, hazard damage, the apex enemy).
+    \item \textbf{The policy depends on the simulator.} The Pilot 2 policy (shipped policy) was trained against MLP1 and the Judge and the 1 Dec retrains did not improve on Pilot 2 (Section~\ref{sec:retrain_experiments}). Simulator and game still are different (heal size, hazard damage, the apex enemy).
     \item \textbf{The observation is the last floor only,} and the policy does not see four of the settings it controls.
     \item \textbf{The baselines are simple.} The BSP generator keeps the same room grid and combat as FORGE, and the static baseline is a fixed $+8\%$ per floor.
     \item \textbf{Calibration floors confound comparisons} unless all conditions get the same first five floors.

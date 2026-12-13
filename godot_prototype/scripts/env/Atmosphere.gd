@@ -12,10 +12,8 @@ class_name Atmosphere
 extends CanvasModulate
 
 const NODE_NAME := "ForgeAtmosphere"
-## Ambient multiplier on floor 1; each deeper floor gets a little darker and colder.
-const BASE_AMBIENT := Color(0.62, 0.59, 0.70)
-const DEPTH_STEP := 0.035
-const MIN_FACTOR := 0.8
+## The ambient colour comes from the floor's biome (Biome.ambient: biome colour, darker with depth
+## and with the floor's intensity).
 
 var _lantern: PointLight2D
 var _player: Node2D = null
@@ -63,8 +61,8 @@ func refresh() -> void:
 		var v = host.get("current_dungeon_level")
 		if v != null:
 			level = int(v)
-	var f := maxf(MIN_FACTOR, 1.0 - DEPTH_STEP * float(maxi(level - 1, 0)))
-	color = Color(BASE_AMBIENT.r * f, BASE_AMBIENT.g * f, BASE_AMBIENT.b * minf(1.0, f + 0.05), 1.0)
+	# The biome sets the colour of the dark; depth and the floor's intensity set how deep it is.
+	color = Biome.ambient(level)
 
 func _process(_delta: float) -> void:
 	if _player == null or not is_instance_valid(_player):

@@ -115,25 +115,25 @@ func _run() -> void:
 	_ok("dash dial half charged (got %.2f)" % hud._dash.charge, absf(hud._dash.charge - 0.5) < 0.1)
 	p.dash_cooldown_timer = 0.0
 
-	# Minimap fog of war: off by default (study behaviour: every room drawn); on hides far rooms.
+	# Minimap fog of war: on by default (only explored rooms drawn); off draws every room.
 	var mm: MiniMap = ov.minimap
-	_eq("fog off by default", GameSettings.minimap_fog, false)
+	_eq("fog on by default", GameSettings.minimap_fog, true)
 	var far_pos = null
 	for pos in mm.rooms_data.keys():
 		if pos != mm.current_player_grid_pos and not mm.rooms_data[pos].is_visited and not mm._next_to_visited(pos):
 			far_pos = pos
 			break
 	if far_pos != null:
-		_eq("no fog: far room drawn", mm.is_room_shown(far_pos), true)
-		GameSettings.minimap_fog = true
 		_eq("fog: far room hidden", mm.is_room_shown(far_pos), false)
 		_eq("fog: player's room drawn", mm.is_room_shown(mm.current_player_grid_pos), true)
 		GameSettings.minimap_fog = false
-	GameSettings.set_minimap_fog(true)
-	GameSettings.minimap_fog = false
-	GameSettings.new().load_from_disk()
-	_eq("fog setting persisted", GameSettings.minimap_fog, true)
+		_eq("no fog: far room drawn", mm.is_room_shown(far_pos), true)
+		GameSettings.minimap_fog = true
 	GameSettings.set_minimap_fog(false)
+	GameSettings.minimap_fog = true
+	GameSettings.new().load_from_disk()
+	_eq("fog setting persisted", GameSettings.minimap_fog, false)
+	GameSettings.set_minimap_fog(true)
 
 	# Death banner (Main respawns the player; the HUD says so).
 	hud._on_player_died()

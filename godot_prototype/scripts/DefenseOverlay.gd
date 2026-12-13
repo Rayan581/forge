@@ -5,6 +5,7 @@ signal parameters_updated
 signal regenerate_room_requested
 signal auto_kill_toggled(enabled: bool)
 signal final_boss_requested # dev cheat: jump straight to the Final Boss floor
+signal skip_placement_requested # dev option: skip the 5 placement (calibration) floors, go to adaptive Floor 6
 
 var difficulty_manager: DifficultyManager
 var telemetry_logger: TelemetryLogger
@@ -53,7 +54,8 @@ var _current_floor: int = 1
 var static_btn: CheckButton
 var bsp_btn: CheckButton
 var boss_btn: Button
-## Dev toggle: minimap fog of war (GameSettings.minimap_fog). Off by default = study behaviour.
+var skip_btn: Button
+## Dev toggle: minimap fog of war (GameSettings.minimap_fog). On by default.
 var fog_btn: CheckButton
 ## False in playtest builds (BuildInfo): the panel, its Tab shortcut and on-screen difficulty
 ## numbers are hidden so testers play exactly what the policy generated.
@@ -94,13 +96,21 @@ func _ready() -> void:
 	btn_auto_kill.get_parent().add_child(boss_btn)
 	btn_auto_kill.get_parent().move_child(boss_btn, bsp_btn.get_index() + 1)
 	boss_btn.pressed.connect(func(): emit_signal("final_boss_requested"))
+	# Dev option: skip the placement floors (1-5) and start the adaptive floors right away.
+	skip_btn = Button.new()
+	skip_btn.text = "Skip Placement Floors (go to Floor 6)"
+	btn_auto_kill.get_parent().add_child(skip_btn)
+	btn_auto_kill.get_parent().move_child(skip_btn, boss_btn.get_index() + 1)
+	skip_btn.pressed.connect(func():
+		_flag_override("skip-placement")
+		emit_signal("skip_placement_requested"))
 	# Dev: minimap fog of war (only visited rooms and the doors next to them are drawn).
 	fog_btn = CheckButton.new()
 	fog_btn.text = "Minimap fog of war"
 	fog_btn.tooltip_text = "Hide rooms the player has not reached yet (saved on this PC)."
 	fog_btn.button_pressed = GameSettings.minimap_fog
 	btn_auto_kill.get_parent().add_child(fog_btn)
-	btn_auto_kill.get_parent().move_child(fog_btn, boss_btn.get_index() + 1)
+	btn_auto_kill.get_parent().move_child(fog_btn, skip_btn.get_index() + 1)
 	fog_btn.toggled.connect(func(on: bool):
 		GameSettings.set_minimap_fog(on)
 		if minimap:
@@ -108,6 +118,7 @@ func _ready() -> void:
 	for b in [static_btn, bsp_btn, fog_btn]:
 		b.add_theme_font_size_override("font_size", 12)
 	boss_btn.add_theme_font_size_override("font_size", 13)
+	skip_btn.add_theme_font_size_override("font_size", 13)
 	
 	slider_hp.value_changed.connect(_on_slider_changed)
 	slider_dmg.value_changed.connect(_on_slider_changed)

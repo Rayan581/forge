@@ -525,6 +525,11 @@ func set_ambience(on: bool) -> void:
 		_ambience.play()
 		_amb_timer = randf_range(AMB_ONESHOT_GAP.x * 0.5, AMB_ONESHOT_GAP.y * 0.5)
 
+## Biome tone (Biome.gd "ambience_pitch"): the same bed pitched down reads deeper / colder.
+func set_ambience_pitch(pitch: float) -> void:
+	if _ambience != null:
+		_ambience.pitch_scale = clampf(pitch, 0.5, 1.5)
+
 func is_ambience_playing() -> bool:
 	return _ambience != null and _ambience.playing
 

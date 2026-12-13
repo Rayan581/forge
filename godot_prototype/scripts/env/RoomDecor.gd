@@ -91,8 +91,9 @@ func _add_light(pos: Vector2, color: Color, energy: float, radius: float, banded
 ## the vignette (darker corners) on top of the global ambient darkness.
 func _build_room_fill_light() -> void:
 	var tint: Color = EnvArt.ROOM_TINTS[clampi(rtype, 0, EnvArt.ROOM_TINTS.size() - 1)]
+	tint = tint.lerp(Biome.current()["fill"], 0.5) # the biome's own light colours the whole room
 	var radius := maxf(w, h) * 0.62
-	_add_light(Vector2.ZERO, tint, 0.42, radius, false, 0.0)
+	_add_light(Vector2.ZERO, tint, 0.42 * Biome.light_boost(), radius, false, 0.0)
 
 # --- Walls --------------------------------------------------------------------------------------------
 
@@ -117,7 +118,7 @@ func _build_north_wall() -> void:
 		var sp := _anim(EnvArt.torch_frames(), "burn", Vector2(x, wall_y - 2.0))
 		sp.frame = rng.randi() % 4
 		sp.speed_scale = rng.randf_range(0.85, 1.15)
-		_add_light(Vector2(x, -h / 2.0 + 14.0), EnvArt.TORCH_COLOR, 0.95, 200.0, true, 0.16)
+		_add_light(Vector2(x, -h / 2.0 + 14.0), Biome.torch_color(), 0.95 * Biome.light_boost(), 200.0, true, 0.16)
 		used.append(x)
 	# Banners / shackles / sconces in free wall slots between the torches.
 	var fixtures: Array
@@ -125,6 +126,8 @@ func _build_north_wall() -> void:
 		0, 3, 4: fixtures = ["banner", "banner", "shield", "shackle"] # START, TREASURE, EXIT
 		2: fixtures = ["shackle", "shackle_long", "sconce"] # HAZARD
 		_: fixtures = ["shackle", "banner", "shackle_long", "sconce"]
+	if not Biome.current()["banners"]: # banners are the Crypt's heraldry; other biomes get sconces
+		fixtures = fixtures.map(func(f): return "sconce" if f == "banner" else f)
 	var want := clampi(int(w / 300.0), 1, 3)
 	var slots := _tile_slots_x()
 	var tries := 0
@@ -153,7 +156,7 @@ func _build_north_wall() -> void:
 			"shackle_long": _sprite(EnvArt.tile(EnvArt.T_SHACKLE_LONG), pos, self)
 			"sconce":
 				_sprite(EnvArt.tile(EnvArt.T_SCONCE), pos + Vector2(0, 4), self)
-				_add_light(Vector2(x, -h / 2.0 + 6.0), EnvArt.CANDLE_COLOR, 0.6, 90.0, true, 0.1)
+				_add_light(Vector2(x, -h / 2.0 + 6.0), Biome.candle_color(), 0.6 * Biome.light_boost(), 90.0, true, 0.1)
 
 ## Side-mounted torches on the west/east walls of taller rooms (flame faces into the room).
 func _build_side_walls() -> void:
@@ -177,7 +180,7 @@ func _build_side_walls() -> void:
 		var cj := int(floor((y + h / 2.0) / TILE))
 		for dj in range(-1, 2):
 			_taken[Vector2i(ci, cj + dj)] = true
-		_add_light(Vector2(sx * (w / 2.0 - 14.0), y - 6.0), EnvArt.TORCH_COLOR, 0.8, 160.0, true, 0.16)
+		_add_light(Vector2(sx * (w / 2.0 - 14.0), y - 6.0), Biome.torch_color(), 0.8 * Biome.light_boost(), 160.0, true, 0.16)
 
 # --- Floor props ----------------------------------------------------------------------------------------
 
@@ -238,10 +241,18 @@ func _build_floor_props() -> void:
 		_: table = [["crate", 3], ["barrel", 3], ["bones", 2], ["rubble", 2], ["skull", 1], ["box", 1]]
 	var count := clampi(int(w * h / 70000.0), 3, 9)
 	var candles := 0
+	var biome_props: Array = Biome.textures("props")
+	var biome_chance: float = float(Biome.current()["prop_chance"])
 	for c in cells:
 		if count <= 0:
 			break
 		if _taken.has(c):
+			continue
+		# Some slots get the biome's own prop (mangroves, statues, broken columns) instead.
+		if not biome_props.is_empty() and rng.randf() < biome_chance:
+			_taken[c] = true
+			_solid(biome_props[rng.randi() % biome_props.size()], _cell_pos(c) + Vector2(0, -6), Vector2(24, 18), 1.0)
+			count -= 1
 			continue
 		var kind := _weighted(table)
 		if kind == "candle":
@@ -307,12 +318,14 @@ func _place_prop(kind: String, c: Vector2i) -> void:
 		"candle":
 			var cs := _anim(EnvArt.candle_frames(), "burn", p + Vector2(0, -4), floor_layer)
 			cs.frame = rng.randi() % 4
-			_add_light(p + Vector2(0, -10), EnvArt.CANDLE_COLOR, 0.7, 110.0, true, 0.12)
+			_add_light(p + Vector2(0, -10), Biome.candle_color(), 0.7 * Biome.light_boost(), 110.0, true, 0.12)
 
 ## Sprite + a small StaticBody2D (wall layer) so the player does not walk through it. Only used in
 ## the outer ring, against a wall and away from doors, so it can never block a route.
-func _solid(tex: Texture2D, pos: Vector2, col_size: Vector2) -> void:
+## `px_scale` 2 for 16 px tileset art, 1 for the biomes' 32 px tiles.
+func _solid(tex: Texture2D, pos: Vector2, col_size: Vector2, px_scale: float = 2.0) -> void:
 	var s := _sprite(tex, pos, floor_layer)
+	s.scale = Vector2(px_scale, px_scale)
 	# Ground contact shadow
 	floor_layer.shadows.append(pos + Vector2(0, 12))
 	var body := StaticBody2D.new()
@@ -351,7 +364,8 @@ func _anim(frames: SpriteFrames, anim: String, pos: Vector2, parent: Node = null
 
 func _build_ambient_fx() -> void:
 	# Water drips from the north wall (with a puddle drawn below by FloorLayer).
-	var drips := rng.randi_range(0, 2)
+	var drip_range: Array = Biome.current()["drips"]
+	var drips := rng.randi_range(int(drip_range[0]), int(drip_range[1]))
 	for k in range(drips):
 		var x := rng.randf_range(-w / 2.0 + 48.0, w / 2.0 - 48.0)
 		if _near_door("N", x, 24.0):
@@ -375,26 +389,7 @@ func _build_ambient_fx() -> void:
 		add_child(d)
 		floor_layer.puddles.append(Vector2(x, -h / 2.0 + 46.0 + rng.randf_range(0, 10)))
 
-	# Floating dust motes catching the light.
-	var dust := CPUParticles2D.new()
-	dust.amount = clampi(int(w * h / 30000.0), 8, 22)
-	dust.lifetime = 7.0
-	dust.preprocess = 7.0
-	dust.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
-	dust.emission_rect_extents = Vector2(w / 2.0 - 40.0, h / 2.0 - 40.0)
-	dust.gravity = Vector2(2.0, -3.0)
-	dust.direction = Vector2(1, -0.3)
-	dust.spread = 180.0
-	dust.initial_velocity_min = 1.0
-	dust.initial_velocity_max = 5.0
-	dust.scale_amount_min = 2.0
-	dust.scale_amount_max = 2.0
-	dust.color = Color(1.0, 0.92, 0.75, 0.35)
-	var dramp := Gradient.new()
-	dramp.colors = PackedColorArray([Color(1, 1, 1, 0), Color(1, 1, 1, 1), Color(1, 1, 1, 0)])
-	dust.color_ramp = dramp
-	dust.z_index = 4
-	add_child(dust)
+	add_child(_biome_particles(String(Biome.current()["particles"])))
 
 	# Glowing fungus in hazard rooms (faint green light, pulsing).
 	if rtype == 2:
@@ -414,6 +409,75 @@ func _build_ambient_fx() -> void:
 			var sp := EnvArt.sparkles(Color(0.6, 1.0, 0.55), 4, 2.2, 10.0)
 			sp.position = p
 			add_child(sp)
+
+## The room's ambient particle layer (pixel squares, CPUParticles2D so it also runs headless):
+##   dust   - Crypt: slow motes catching the torchlight
+##   spores - Mire: green specks rising from the water
+##   pollen - Ruins: yellow-green seeds drifting sideways
+##   snow   - Frozen Vault: flakes falling and swaying
+##   embers - Ember Forge: sparks rising fast and fading orange to red
+## Amount scales with the floor's intensity (Biome.particle_scale()).
+func _biome_particles(kind: String) -> CPUParticles2D:
+	var p := CPUParticles2D.new()
+	var base := clampi(int(w * h / 30000.0), 8, 22)
+	p.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+	p.emission_rect_extents = Vector2(w / 2.0 - 40.0, h / 2.0 - 40.0)
+	p.spread = 180.0
+	p.scale_amount_min = 2.0
+	p.scale_amount_max = 2.0
+	var ramp := Gradient.new()
+	ramp.colors = PackedColorArray([Color(1, 1, 1, 0), Color(1, 1, 1, 1), Color(1, 1, 1, 0)])
+	match kind:
+		"spores":
+			base = int(base * 1.2)
+			p.lifetime = 6.0
+			p.gravity = Vector2(0.0, -4.0)
+			p.direction = Vector2(0, -1)
+			p.spread = 40.0
+			p.initial_velocity_min = 2.0
+			p.initial_velocity_max = 6.0
+			p.color = Color(0.6, 1.0, 0.55, 0.45)
+		"pollen":
+			p.lifetime = 8.0
+			p.gravity = Vector2(4.0, 1.0)
+			p.direction = Vector2(1, 0.2)
+			p.spread = 60.0
+			p.initial_velocity_min = 3.0
+			p.initial_velocity_max = 8.0
+			p.color = Color(0.95, 0.95, 0.5, 0.5)
+		"snow":
+			base = int(base * 1.6)
+			p.lifetime = 7.0
+			p.emission_rect_extents = Vector2(w / 2.0 - 20.0, h / 2.0 - 20.0)
+			p.gravity = Vector2(3.0, 10.0)
+			p.direction = Vector2(0.2, 1)
+			p.spread = 30.0
+			p.initial_velocity_min = 4.0
+			p.initial_velocity_max = 10.0
+			p.scale_amount_max = 3.0
+			p.color = Color(0.92, 0.97, 1.0, 0.7)
+		"embers":
+			base = int(base * 1.5)
+			p.lifetime = 3.5
+			p.gravity = Vector2(0.0, -18.0)
+			p.direction = Vector2(0, -1)
+			p.spread = 35.0
+			p.initial_velocity_min = 8.0
+			p.initial_velocity_max = 22.0
+			p.color = Color(1, 1, 1, 0.9)
+			ramp.colors = PackedColorArray([Color(1.0, 0.85, 0.4, 0.0), Color(1.0, 0.6, 0.2, 1.0), Color(0.8, 0.15, 0.05, 0.0)])
+		_: # dust
+			p.lifetime = 7.0
+			p.gravity = Vector2(2.0, -3.0)
+			p.direction = Vector2(1, -0.3)
+			p.initial_velocity_min = 1.0
+			p.initial_velocity_max = 5.0
+			p.color = Color(1.0, 0.92, 0.75, 0.35)
+	p.amount = maxi(4, int(round(base * Biome.particle_scale())))
+	p.preprocess = p.lifetime
+	p.color_ramp = ramp
+	p.z_index = 4
+	return p
 
 func _process(delta: float) -> void:
 	_t += delta
@@ -458,7 +522,8 @@ class FloorLayer extends Node2D:
 				line.append(p)
 			_cracks.append(line)
 		# Moss hugging the walls (top and side bands), a few stains in the open floor.
-		for k in range(r.randi_range(2, 5)):
+		var moss_n := int(round(r.randi_range(2, 5) * float(Biome.current()["moss"])))
+		for k in range(moss_n):
 			var side := r.randi() % 3
 			var p2: Vector2
 			match side:
@@ -481,7 +546,9 @@ class FloorLayer extends Node2D:
 		var tl := 32.0
 		var nx := int(round(w / tl))
 		var ny := int(round(h / tl))
-		for j in range(1, ny - 1):
+		# (Crypt only: the biomes' 32 px tiles carry their own variation, and the extra shade made
+		# them read as a checkerboard.)
+		for j in range(1, ny - 1 if not Biome.uses_own_tiles() else 1):
 			for i in range(1, nx - 1):
 				var roll := r.randf()
 				var rect := Rect2(-w / 2 + i * tl, -h / 2 + j * tl, tl, tl)

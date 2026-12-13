@@ -40,13 +40,13 @@
 - 18/11/2026 - [x] Show a consent screen after the user clicks on the Play button. If the user wants to record this session, show the level difficulty screen only then. 
 - 25/11/2026 - [x] Train the judge and improved ppo model and show on Friday.
 - 30/11/2026 - [x] Have a goal (if the player achieves a set number of difficulty, the final boss arrives), generate a file with paths to everything, every formula or thing in which file.
-    - [ ] change the environment of the game visually,  
+    - [x] change the environment of the game visually,  
     - [x] Include every formula, expected questions by the panel at the end after the thankyou slide. 
 
 # Off the Head
 - [x] Show controls while playing the game on the level like tutorial controls. 
 - [ ] Have doors between some rooms and the key should be in one of the rooms in chest. That chest can also contain credits once we implement the credits and items system. 
-- [ ] Don't show the map overlay, as it helps the player a little too much. 
+- [x] Don't show the map overlay, as it helps the player a little too much. 
 - [x] The difficulty isn't very well tuned and trained. 
 - [x] Sometimes the enemies from the final room may wander and go outside the room. As it is necessary to kill all the enemies in the final room to open the finish portal, it might be hectic and confusing. 
 - [x] Even though the apex has high health and damage, it is very easy to beat him. Just dodge his attacks and attack him afterwards.

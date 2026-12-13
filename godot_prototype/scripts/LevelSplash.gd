@@ -13,6 +13,8 @@ var font_inter: Font = null
 var current_tween: Tween = null
 ## Thin accent bar under the title, tinted per floor type (built in code).
 var accent_rule: ColorRect = null
+## "Entering · The Frozen Vault - The cold here never lifts" (built in code, hidden unless a new biome).
+var biome_label: Label = null
 ## Full-screen black used for the floor-transition fade (under the banner, over the HUD).
 var fade_rect: ColorRect = null
 var _fade_tween: Tween = null
@@ -45,6 +47,19 @@ func _ready() -> void:
 	title_label.get_parent().add_child(rule_box)
 	title_label.get_parent().move_child(rule_box, title_label.get_index() + 1)
 
+	# Biome line above the title, only on the first floor of a new biome (show_biome_line).
+	biome_label = Label.new()
+	biome_label.name = "BiomeLabel"
+	biome_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	biome_label.add_theme_font_override("font", ForgeUI.pixel())
+	biome_label.add_theme_font_size_override("font_size", 20)
+	biome_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.6))
+	biome_label.add_theme_constant_override("shadow_offset_y", 2)
+	biome_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	biome_label.visible = false
+	title_label.get_parent().add_child(biome_label)
+	title_label.get_parent().move_child(biome_label, title_label.get_index())
+
 	fade_rect = ColorRect.new()
 	fade_rect.name = "FadeRect"
 	fade_rect.color = Color(ForgeUI.BG, 1.0)
@@ -75,7 +90,8 @@ func show_level_announcement(level_num: int, is_calibrating: bool, cal_data: Dic
 	container.pivot_offset = container.size * 0.5
 	container.scale = Vector2(0.92, 0.92)
 	_fade_from_black()
-	
+	_hide_biome_line()
+
 	if is_calibrating and not cal_data.is_empty():
 		title_label.text = cal_data.get("title", "Level " + str(level_num))
 		_tint(ForgeUI.GOLD)
@@ -97,6 +113,19 @@ func show_level_announcement(level_num: int, is_calibrating: bool, cal_data: Dic
 	# Slide & Pop into full view and stay there until player starts moving (after at least 3 seconds)
 	current_tween.parallel().tween_property(container, "modulate:a", 1.0, 0.35).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	current_tween.parallel().tween_property(container, "scale", Vector2(1.0, 1.0), 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+## Adds the biome line to the banner that is showing (call after show_level_announcement or
+## show_final_boss_announcement; each of those hides it again).
+func show_biome_line(biome_name: String, tagline: String, accent: Color) -> void:
+	if biome_label == null:
+		return
+	biome_label.text = "Entering · %s\n%s" % [biome_name.to_upper(), tagline]
+	biome_label.add_theme_color_override("font_color", accent)
+	biome_label.visible = true
+
+func _hide_biome_line() -> void:
+	if biome_label:
+		biome_label.visible = false
 
 ## One accent colour per floor type: title, accent bar and a softer subtitle.
 func _tint(c: Color) -> void:
@@ -138,6 +167,7 @@ func show_final_boss_announcement(level_num: int, cleared_score: int) -> void:
 	container.pivot_offset = container.size * 0.5
 	container.scale = Vector2(0.92, 0.92)
 	_fade_from_black()
+	_hide_biome_line()
 	title_label.text = "Floor %d: The Final Boss" % level_num
 	_tint(ForgeUI.CRIMSON)
 	subtitle_label.text = "Difficulty goal reached (%d/100) · Final Fight" % cleared_score
@@ -157,6 +187,7 @@ func show_ppo_activation_banner() -> void:
 	container.pivot_offset = container.size * 0.5
 	container.scale = Vector2(0.92, 0.92)
 	
+	_hide_biome_line()
 	title_label.text = "CALIBRATION COMPLETE"
 	_tint(ForgeUI.CYAN)
 	subtitle_label.text = "Player Baseline Established (CR₀) · Engaging PPO Policy"

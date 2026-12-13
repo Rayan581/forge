@@ -55,6 +55,12 @@ static func hurt_source(source: StringName) -> void:
 	if am:
 		am.hint_hurt_source(source)
 
+## The current biome's ambience tone: pitch of the ambience bed (1.0 = Crypt; lower = deeper/colder).
+static func biome_tone(pitch: float) -> void:
+	var am := manager()
+	if am and am.has_method("set_ambience_pitch"):
+		am.set_ambience_pitch(pitch)
+
 ## The crypt ambience bed. Normally automatic (on with Sfx.music(&"floor") / &"boss", off otherwise).
 static func ambience(on: bool) -> void:
 	var am := manager()

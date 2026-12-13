@@ -267,6 +267,11 @@ func kill_all_enemies() -> void:
 
 func _on_player_entered_room(body: Node2D) -> void:
 	if body is Player:
+		# A new floor is built while the player still stands where they left the last one, so a
+		# trigger can fire for a room they are not actually in. Ignore entries from outside the room.
+		var local: Vector2 = body.global_position - global_position
+		if absf(local.x) > room_width / 2.0 or absf(local.y) > room_height / 2.0:
+			return
 		room_data.is_visited = true
 		emit_signal("room_entered", self)
 
@@ -320,11 +325,46 @@ func _pick_floor(rng: RandomNumberGenerator) -> Vector2i:
 func _in_gap(center: float, door_open: bool) -> bool:
 	return door_open and absf(center) < door_width / 2.0
 
+# --- Biome tiles (scripts/env/Biome.gd) ------------------------------------------------------------
+# The Crypt keeps the original tileset below. Other biomes draw their own 32x32 floor and wall tiles;
+# floor cells next to a wall get a dark band instead of the Crypt's pre-shaded edge tiles.
+var _b_floors: Array = []
+var _b_vars: Array = []
+var _b_walls: Array = []
+var _b_plain: float = 0.7
+var _b_floor_tint := Color.WHITE
+var _b_wall_tint := Color.WHITE
+
+func _biome_floor(rng: RandomNumberGenerator, pos: Vector2, edge_n: bool = false, edge_s: bool = false, edge_w: bool = false, edge_e: bool = false) -> void:
+	var list: Array = _b_floors if (_b_vars.is_empty() or rng.randf() < _b_plain) else _b_vars
+	var tex: Texture2D = list[rng.randi() % list.size()]
+	draw_texture_rect(tex, Rect2(pos, Vector2(TILE, TILE)), false, _b_floor_tint)
+	var shade := Color(0.0, 0.0, 0.02, 0.38)
+	if edge_n: draw_rect(Rect2(pos, Vector2(TILE, 10)), shade)
+	if edge_s: draw_rect(Rect2(pos + Vector2(0, TILE - 6), Vector2(TILE, 6)), shade)
+	if edge_w: draw_rect(Rect2(pos, Vector2(8, TILE)), shade)
+	if edge_e: draw_rect(Rect2(pos + Vector2(TILE - 8, 0), Vector2(8, TILE)), shade)
+
+func _biome_wall(rng: RandomNumberGenerator, pos: Vector2) -> void:
+	draw_texture_rect(_b_walls[rng.randi() % _b_walls.size()], Rect2(pos, Vector2(TILE, TILE)), false, _b_wall_tint)
+
 func _draw() -> void:
 	if room_data == null:
 		return
 	var rng = RandomNumberGenerator.new()
 	rng.seed = room_data.visual_seed
+	var themed := Biome.uses_own_tiles()
+	if themed:
+		_b_floors = Biome.textures("floors")
+		_b_vars = Biome.textures("variants")
+		_b_walls = Biome.textures("walls")
+		_b_plain = float(Biome.current()["plain"])
+		_b_floor_tint = Biome.current().get("floor_tint", Color.WHITE)
+		_b_wall_tint = Biome.current().get("wall_tint", Color.WHITE)
+		themed = not _b_floors.is_empty() and not _b_walls.is_empty()
+	if themed:
+		_draw_biome(rng)
+		return
 	var w = room_width
 	var h = room_height
 	var t = DungeonGenerator.WALL_THICK
@@ -400,6 +440,60 @@ func _draw() -> void:
 			var x = w/2 + t + k * TILE
 			_tile(1 + rng.randi() % 4, 0, Vector2(x, -hd - t))
 			_tile(1 + rng.randi() % 4, 4, Vector2(x, hd))
+
+## Same cells as the Crypt drawing above (floor, corridors, wall rings, corridor walls), with the
+## current biome's tiles.
+func _draw_biome(rng: RandomNumberGenerator) -> void:
+	var w = room_width
+	var h = room_height
+	var t = DungeonGenerator.WALL_THICK
+	var hd = door_width / 2.0
+	var nx = int(round(w / TILE))
+	var ny = int(round(h / TILE))
+	var d = {"N": _has_door("N"), "S": _has_door("S"), "E": _has_door("E"), "W": _has_door("W")}
+	for j in range(ny):
+		for i in range(nx):
+			var p = Vector2(-w/2 + i * TILE, -h/2 + j * TILE)
+			var cx = p.x + TILE/2.0
+			var cy = p.y + TILE/2.0
+			_biome_floor(rng, p, j == 0 and not _in_gap(cx, d["N"]), j == ny - 1 and not _in_gap(cx, d["S"]),
+				i == 0 and not _in_gap(cy, d["W"]), i == nx - 1 and not _in_gap(cy, d["E"]))
+	if d["S"]:
+		for k in range(int(round(_corridor_len("S") / TILE))):
+			var y = h/2 + k * TILE
+			_biome_floor(rng, Vector2(-hd, y), false, false, true, false)
+			_biome_floor(rng, Vector2(-hd + TILE, y))
+			_biome_floor(rng, Vector2(hd - TILE, y), false, false, false, true)
+	if d["E"]:
+		for k in range(int(round(_corridor_len("E") / TILE))):
+			var x = w/2 + k * TILE
+			_biome_floor(rng, Vector2(x, -hd), true)
+			_biome_floor(rng, Vector2(x, -hd + TILE))
+			_biome_floor(rng, Vector2(x, hd - TILE), false, true)
+	for i in range(-1, nx + 1):
+		var x = -w/2 + i * TILE
+		var cx = x + TILE/2.0
+		if not _in_gap(cx, d["N"]):
+			_biome_wall(rng, Vector2(x, -h/2 - t))
+		if not _in_gap(cx, d["S"]):
+			_biome_wall(rng, Vector2(x, h/2))
+	for j in range(ny):
+		var y = -h/2 + j * TILE
+		var cy = y + TILE/2.0
+		if not _in_gap(cy, d["W"]):
+			_biome_wall(rng, Vector2(-w/2 - t, y))
+		if not _in_gap(cy, d["E"]):
+			_biome_wall(rng, Vector2(w/2, y))
+	if d["S"]:
+		for k in range(int(round((_corridor_len("S") - 2.0 * t) / TILE))):
+			var y = h/2 + t + k * TILE
+			_biome_wall(rng, Vector2(-hd - t, y))
+			_biome_wall(rng, Vector2(hd, y))
+	if d["E"]:
+		for k in range(int(round((_corridor_len("E") - 2.0 * t) / TILE))):
+			var x = w/2 + t + k * TILE
+			_biome_wall(rng, Vector2(x, -hd - t))
+			_biome_wall(rng, Vector2(x, hd))
 
 ## Cosmetic dressing (torches, banners, props, lights, drips; scripts/env/RoomDecor.gd) and the
 ## global ambient darkness (one CanvasModulate for the world canvas; scripts/env/Atmosphere.gd).

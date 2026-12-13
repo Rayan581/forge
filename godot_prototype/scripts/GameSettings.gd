@@ -21,9 +21,9 @@ var consent_given: bool = false
 static var screen_shake: bool = true
 
 ## Minimap fog of war: when true the minimap draws only visited rooms and the unexplored rooms
-## right next to them (as outlines). Default OFF so the study build keeps the full map it was
-## tested with; the developer panel toggles it and it is saved like screen_shake.
-const MINIMAP_FOG_DEFAULT := false
+## right next to them (as outlines). Default ON so the map no longer gives the layout away; the
+## developer panel can still turn it off and it is saved like screen_shake.
+const MINIMAP_FOG_DEFAULT := true
 static var minimap_fog: bool = MINIMAP_FOG_DEFAULT
 
 ## Loads from file_path; missing file or keys keep the defaults above.

@@ -102,6 +102,7 @@ func _ready() -> void:
 	defense_overlay.parameters_updated.connect(_on_parameters_updated)
 	defense_overlay.auto_kill_toggled.connect(_on_auto_kill_toggled)
 	defense_overlay.final_boss_requested.connect(_on_final_boss_requested)
+	defense_overlay.skip_placement_requested.connect(_on_skip_placement_requested)
 	
 	# Connect Main Menu signals
 	main_menu.start_run_requested.connect(_on_play_pressed)
@@ -250,6 +251,7 @@ func _on_start_run_requested() -> void:
 
 func _begin_run(with_tutorial: bool) -> void:
 	game_started = true
+	Biome.reset()
 	_apply_session_consent()
 	floor_rating.reset_for_new_run() # "Don't ask again" lasts for one run only
 	player.visible = true
@@ -268,6 +270,8 @@ func build_tutorial() -> void:
 	current_dungeon_level = 0
 	_clear_dungeon_container()
 	active_rooms.clear()
+	Biome.reset() # the tutorial is the Crypt at rest; Floor 1 then announces the Crypt as new
+	Sfx.biome_tone(1.0)
 	tutorial = TutorialLevel.new()
 	tutorial.skip_requested.connect(_finish_tutorial, CONNECT_DEFERRED)
 	var data: Dictionary = tutorial.build_layout(dungeon_generator)
@@ -460,7 +464,14 @@ func build_new_dungeon(level_num: int, rebuild: bool = false) -> void:
 	var generated_data = dungeon_generator.generate_dungeon(difficulty_manager, room_count)
 	if dungeon_generator.layout_mode == DungeonGenerator.LAYOUT_BSP:
 		difficulty_manager.room_count_target = generated_data.size() # BSP picks its own room count
-	
+
+	# Visual biome: the Judge's prediction for this floor (mostly) and its depth pick it; the
+	# prediction also sets its intensity (cosmetic only; scripts/env/Biome.gd).
+	Biome.set_floor(level_num, float(difficulty_manager.judge_report().difficulty),
+		difficulty_manager.final_boss_active, same_floor_rebuild)
+	var biome_def := Biome.current()
+	Sfx.biome_tone(float(biome_def["ambience_pitch"]))
+
 	# 2. Instantiate Room scenes for each generated room
 	for pos in generated_data.keys():
 		var r_data = generated_data[pos]
@@ -525,6 +536,9 @@ func build_new_dungeon(level_num: int, rebuild: bool = false) -> void:
 			current_dungeon_level, is_calibrating, cal_data,
 			judge.score, judge.label
 		)
+	# A new biome gets its own name on the banner ("Entering · The Frozen Vault").
+	if level_splash and Biome.is_new_biome() and not same_floor_rebuild:
+		level_splash.show_biome_line(biome_def["name"], biome_def["tagline"], biome_def["accent"])
 
 	# 7. Testing aid: Auto-Kill wipe if enabled
 	if auto_kill_enabled:
@@ -789,6 +803,27 @@ func _on_final_boss_requested() -> void:
 	difficulty_manager.begin_final_boss()
 	var next_level: int = maxi(current_dungeon_level + 1, difficulty_manager.last_calibration_level() + 1)
 	print("[FORGE][GOAL] Dev cheat: Final Boss on Floor %d (score %d/100)" % [next_level, final_boss_trigger_score])
+	telemetry_logger.save_to_file()
+	call_deferred("build_new_dungeon", next_level)
+
+## Dev option (Defense Panel button): skip the placement (calibration) floors. No floor 1-5 records
+## exist, so CR0 falls back to the neutral Intermediate summary and the PPO policy seeds Floor 6 from
+## it, exactly like the end of Floor 5. The run is flagged as a manual override in telemetry.
+func _on_skip_placement_requested() -> void:
+	if not game_started or in_tutorial or _floor_transition or difficulty_manager.final_boss_active:
+		return
+	if difficulty_manager.is_baseline_mode() or not difficulty_manager.is_in_calibration(current_dungeon_level):
+		return # baselines have no placement phase; already past it otherwise
+	_floor_transition = true # build_new_dungeon() clears it again
+	var next_level: int = difficulty_manager.last_calibration_level() + 1
+	var cr0_profile = telemetry_logger.compute_cr0_baseline(player.max_health)
+	difficulty_manager.apply_calibration_level(5) # the policy's observation uses Floor 5's settings
+	var obs_s0 = difficulty_manager.build_observation_from_cr0(cr0_profile, 6)
+	var initial_action = ppo_policy.predict(obs_s0)
+	telemetry_logger.note_policy_step(obs_s0, initial_action)
+	difficulty_manager.apply_ppo_action(initial_action)
+	defense_overlay.sync_ui_with_manager()
+	print("[FORGE][COLD-START] Dev option: placement floors skipped -> Floor %d seeded from neutral CR0" % next_level)
 	telemetry_logger.save_to_file()
 	call_deferred("build_new_dungeon", next_level)
 

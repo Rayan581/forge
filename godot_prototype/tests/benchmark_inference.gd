@@ -19,7 +19,7 @@ extends SceneTree
 
 const WEIGHTS_PATH: String = "res://ai/policy_weights.json"
 const OBS_DIM: int = 8
-const ACT_DIM: int = 7
+const ACT_DIM: int = 8  # shipped Pilot 2 policy (meta.act_dim = 8)
 const LIMIT_US: float = 1000.0  # NFR-06: < 1.0 ms per invocation
 
 var n_runs: int = 1000

@@ -41,9 +41,8 @@ var font_inter: Font = null
 @onready var btn_regen: Button = $Control/DefensePanel/MarginContainer/VBoxContainer/BtnRegenerate
 @onready var btn_auto_kill: CheckButton = $Control/DefensePanel/MarginContainer/VBoxContainer/BtnAutoKill
 
-# HUD Elements
-@onready var hp_bar: ProgressBar = $Control/TopBar/HPBar
-@onready var hp_text: Label = $Control/TopBar/HPText
+# HUD Elements. The player's health is drawn by GameHUD (scripts/ui/GameHUD.gd); this overlay only
+# keeps the dev top bar (floor / mode / mix, challenge badge, panel toggle) and the minimap.
 @onready var room_label: Label = $Control/TopBar/RoomLabel
 @onready var hud_diff_label: Label = $Control/TopBar/DifficultyBadge
 @onready var telemetry_summary_label: Label = $Control/DefensePanel/MarginContainer/VBoxContainer/TelemetryBox/TelemetrySummaryLabel
@@ -54,11 +53,14 @@ var _current_floor: int = 1
 var static_btn: CheckButton
 var bsp_btn: CheckButton
 var boss_btn: Button
+## Dev toggle: minimap fog of war (GameSettings.minimap_fog). Off by default = study behaviour.
+var fog_btn: CheckButton
 ## False in playtest builds (BuildInfo): the panel, its Tab shortcut and on-screen difficulty
 ## numbers are hidden so testers play exactly what the policy generated.
 var dev_tools: bool = true
 
 func _ready() -> void:
+	$Control.theme = ForgeUI.theme() # same pixel frames / buttons / sliders as every other screen
 	# Load Google Fonts
 	if ResourceLoader.exists("res://assets/fonts/Cinzel.ttf"):
 		font_cinzel = load("res://assets/fonts/Cinzel.ttf")
@@ -92,6 +94,20 @@ func _ready() -> void:
 	btn_auto_kill.get_parent().add_child(boss_btn)
 	btn_auto_kill.get_parent().move_child(boss_btn, bsp_btn.get_index() + 1)
 	boss_btn.pressed.connect(func(): emit_signal("final_boss_requested"))
+	# Dev: minimap fog of war (only visited rooms and the doors next to them are drawn).
+	fog_btn = CheckButton.new()
+	fog_btn.text = "Minimap fog of war"
+	fog_btn.tooltip_text = "Hide rooms the player has not reached yet (saved on this PC)."
+	fog_btn.button_pressed = GameSettings.minimap_fog
+	btn_auto_kill.get_parent().add_child(fog_btn)
+	btn_auto_kill.get_parent().move_child(fog_btn, boss_btn.get_index() + 1)
+	fog_btn.toggled.connect(func(on: bool):
+		GameSettings.set_minimap_fog(on)
+		if minimap:
+			minimap.queue_redraw())
+	for b in [static_btn, bsp_btn, fog_btn]:
+		b.add_theme_font_size_override("font_size", 12)
+	boss_btn.add_theme_font_size_override("font_size", 13)
 	
 	slider_hp.value_changed.connect(_on_slider_changed)
 	slider_dmg.value_changed.connect(_on_slider_changed)
@@ -119,6 +135,9 @@ func _apply_build_flavour() -> void:
 	dev_tools = BuildInfo.dev_tools_enabled()
 	toggle_btn.visible = dev_tools
 	hud_diff_label.visible = dev_tools
+	# Playtest builds: GameHUD shows the floor, so the plain label stays hidden (its text is still
+	# kept up to date for tests and tools).
+	room_label.visible = dev_tools
 	if has_node("Control/TopBar/VSeparator2"):
 		get_node("Control/TopBar/VSeparator2").visible = dev_tools
 	if not dev_tools:
@@ -137,7 +156,6 @@ func _apply_typography() -> void:
 			hdr.add_theme_font_override("font", font_cinzel)
 			hdr.add_theme_font_size_override("font_size", 16)
 		toggle_btn.add_theme_font_override("font", font_cinzel)
-		room_label.add_theme_font_override("font", font_cinzel)
 		hud_diff_label.add_theme_font_override("font", font_cinzel)
 		score_label.add_theme_font_override("font", font_cinzel)
 		tier_label.add_theme_font_override("font", font_cinzel)
@@ -148,7 +166,7 @@ func _apply_typography() -> void:
 		
 	# Apply Inter (Crisp modern sans-serif) to numeric telemetry, data values, and sliders
 	if font_inter:
-		hp_text.add_theme_font_override("font", font_inter)
+		room_label.add_theme_font_override("font", font_inter)
 		telemetry_summary_label.add_theme_font_override("font", font_inter)
 		ppo_stats_label.add_theme_font_override("font", font_inter)
 		label_hp.add_theme_font_override("font", font_inter)
@@ -175,7 +193,7 @@ func toggle_panel() -> void:
 func set_panel_visible(p_visible: bool) -> void:
 	is_panel_open = p_visible
 	panel_container.visible = is_panel_open
-	toggle_btn.text = "✖ Close Panel (Tab)" if is_panel_open else "⚙ Defense Panel (Tab)"
+	toggle_btn.text = "Close Panel (Tab)" if is_panel_open else "Defense Panel (Tab)"
 
 func _on_toggle_panel_pressed() -> void:
 	toggle_panel()
@@ -284,17 +302,17 @@ func update_report_ui() -> void:
 		if font_inter:
 			lbl.add_theme_font_override("font", font_inter)
 		lbl.add_theme_font_size_override("font_size", 12)
-		lbl.add_theme_color_override("font_color", Color(0.85, 0.9, 0.95))
+		lbl.add_theme_color_override("font_color", ForgeUI.TEXT)
 		drivers_container.add_child(lbl)
 
 	ppo_stats_label.text = "Next dungeon → Rooms: %d | Enemy count ×%.2f" % [
 		difficulty_manager.room_count_target, difficulty_manager.enemy_count_scale
 	]
 
-func update_player_hp(current: float, max_val: float) -> void:
-	hp_bar.max_value = max_val
-	hp_bar.value = current
-	hp_text.text = str(int(current)) + " / " + str(int(max_val)) + " HP"
+## Kept for Main's wiring (Main calls it on every health change). The health bar itself lives in
+## GameHUD now, so there is nothing to draw here.
+func update_player_hp(_current: float, _max_val: float) -> void:
+	pass
 
 func update_room_info(dungeon_level: int, grid_pos: Vector2i, is_calibrating: bool = false) -> void:
 	_current_floor = dungeon_level

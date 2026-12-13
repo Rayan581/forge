@@ -1,0 +1,6 @@
+Install BOTH fonts before opening the PPTX (PowerPoint does not embed them):
+1. Close PowerPoint.
+2. Select PressStart2P-Regular.ttf and VT323-Regular.ttf, right-click, "Install for all users" (or "Install").
+3. Reopen PowerPoint and open FORGE_FYP1_Final_Presentation_Arcade.pptx.
+Both fonts are Google Fonts under the SIL Open Font License.
+The PDF already has the fonts built in, so it looks right with no install.

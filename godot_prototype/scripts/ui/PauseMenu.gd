@@ -15,6 +15,9 @@ var _b_resume: Button
 var _b_menu: Button
 var _b_quit: Button
 var _armed: Button = null
+var _card: PanelContainer
+var _audio: AudioSettings
+var _access: AccessibilitySettings
 var _paused_before: bool = false
 
 const MENU_TEXT := "Return to Main Menu"
@@ -31,16 +34,17 @@ func _ready() -> void:
 func _build() -> void:
 	_root = Control.new()
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.theme = ForgeUI.theme()
 	add_child(_root)
 	_root.add_child(ForgeUI.dimmer(0.66))
 
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.add_child(center)
-	var card := ForgeUI.panel(36)
-	center.add_child(card)
-	var col := ForgeUI.vbox(12)
-	card.add_child(col)
+	_card = ForgeUI.panel(32)
+	center.add_child(_card)
+	var col := ForgeUI.vbox(10)
+	_card.add_child(col)
 
 	var over := ForgeUI.overline("Paused")
 	over.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -48,7 +52,7 @@ func _build() -> void:
 	var title := ForgeUI.label("Take a breather", 30, ForgeUI.TEXT, true)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(title)
-	_info = ForgeUI.label("", 14, ForgeUI.MUTED)
+	_info = ForgeUI.pixel_label("", 22, ForgeUI.MUTED)
 	_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(_info)
 	col.add_child(ForgeUI.spacer(10))
@@ -62,10 +66,20 @@ func _build() -> void:
 	_b_menu.pressed.connect(func(): _confirm(_b_menu, MENU_TEXT, "Leave this run? Click again"))
 	_b_quit.pressed.connect(func(): _confirm(_b_quit, QUIT_TEXT, "Quit the game? Click again"))
 
+	col.add_child(ForgeUI.spacer(8))
+	col.add_child(ForgeUI.rule(0, Color(ForgeUI.BORDER, 0.6)))
+	var snd := ForgeUI.overline("Settings")
+	snd.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(snd)
+	_audio = AudioSettings.new(70.0, 170.0)
+	col.add_child(_audio)
+	_access = AccessibilitySettings.new()
+	col.add_child(_access)
+	# One focus loop for keyboard / D-pad: buttons, sliders, toggles, back to Resume.
+	ForgeUI.chain_focus([_b_resume, _b_menu, _b_quit] + _audio.focusables() + _access.focusables())
+
 	col.add_child(ForgeUI.spacer(2))
-	var hint := ForgeUI.label("Esc to resume", 13, ForgeUI.DIM)
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	col.add_child(hint)
+	col.add_child(ForgeUI.key_hint([["Esc", "resume"], ["↑↓", "move"], ["Enter", "select"]], true))
 
 ## Two-step buttons: the first click arms the button, the second one fires it.
 func _confirm(b: Button, normal_text: String, armed_text: String) -> void:
@@ -95,6 +109,8 @@ func open(info: String = "") -> void:
 	_paused_before = get_tree().paused
 	get_tree().paused = true
 	ForgeUI.fade_in(_root, 0.15)
+	ForgeUI.pop_in(_card, 0.2)
+	Sfx.play(&"ui_pause")
 	_b_resume.call_deferred("grab_focus")
 
 func resume() -> void:

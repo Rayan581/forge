@@ -34,6 +34,7 @@ func _ready() -> void:
 func _build() -> void:
 	_root = Control.new()
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.theme = ForgeUI.theme()
 	add_child(_root)
 	_root.add_child(ForgeUI.dimmer(0.6))
 
@@ -69,20 +70,11 @@ func _build() -> void:
 	var foot := ForgeUI.hbox(10)
 	foot.alignment = BoxContainer.ALIGNMENT_CENTER
 	col.add_child(foot)
-	var hint := ForgeUI.label("Press 1–5", 13, ForgeUI.DIM)
-	foot.add_child(hint)
+	foot.add_child(ForgeUI.key_hint([["1-5", "answer"]]))
 	var dot := ForgeUI.label("·", 13, ForgeUI.DIM)
 	foot.add_child(dot)
-	var skip := Button.new()
-	skip.text = "Skip (Esc)"
-	skip.flat = true
+	var skip := ForgeUI.ghost_button("Skip (Esc)")
 	skip.focus_mode = Control.FOCUS_NONE
-	skip.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	if ForgeUI.inter():
-		skip.add_theme_font_override("font", ForgeUI.inter())
-	skip.add_theme_font_size_override("font_size", 13)
-	skip.add_theme_color_override("font_color", ForgeUI.DIM)
-	skip.add_theme_color_override("font_hover_color", ForgeUI.TEXT)
 	skip.pressed.connect(func(): _finish(0))
 	foot.add_child(skip)
 
@@ -96,8 +88,6 @@ func _build() -> void:
 	_dont_ask_box.text = "Don't ask again this run"
 	_dont_ask_box.focus_mode = Control.FOCUS_NONE
 	_dont_ask_box.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	if ForgeUI.inter():
-		_dont_ask_box.add_theme_font_override("font", ForgeUI.inter())
 	_dont_ask_box.add_theme_font_size_override("font_size", 13)
 	_dont_ask_box.add_theme_color_override("font_color", ForgeUI.MUTED)
 	_dont_ask_box.add_theme_color_override("font_hover_color", ForgeUI.TEXT)
@@ -111,17 +101,22 @@ func _answer_button(i: int) -> Button:
 	b.focus_mode = Control.FOCUS_ALL
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	var tint: Color = TINTS[i]
-	b.add_theme_stylebox_override("normal", ForgeUI.box(12, ForgeUI.PANEL_SOFT, ForgeUI.BORDER, 1, 10))
-	b.add_theme_stylebox_override("hover", ForgeUI.box(12, Color(tint, 0.12), tint, 2, 10))
-	b.add_theme_stylebox_override("focus", ForgeUI.box(12, Color(tint, 0.12), tint, 2, 10))
-	b.add_theme_stylebox_override("pressed", ForgeUI.box(12, Color(tint, 0.25), tint, 2, 10))
+	b.add_theme_stylebox_override("normal", ForgeUI.frame("frame_inset", 10, 10))
+	b.add_theme_stylebox_override("hover", ForgeUI.pixel_box(Color(tint, 0.12), tint, 2, 10))
+	b.add_theme_stylebox_override("focus", ForgeUI.pixel_box(Color(tint, 0.12), tint, 2, 10))
+	b.add_theme_stylebox_override("pressed", ForgeUI.pixel_box(Color(tint, 0.25), tint, 2, 10))
+	# Small tint swatch under the caption: the scale reads cool -> warm at a glance.
+	var sw := ColorRect.new()
+	sw.color = Color(tint, 0.55)
+	sw.custom_minimum_size = Vector2(28, 4)
+	sw.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# Number + caption drawn by child labels (Button text is single-line).
 	var v := ForgeUI.vbox(4)
 	v.set_anchors_preset(Control.PRESET_FULL_RECT)
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(v)
-	var num := ForgeUI.label(str(i + 1), 34, ForgeUI.TEXT, true)
+	var num := ForgeUI.pixel_label(str(i + 1), 48, ForgeUI.TEXT)
 	num.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	num.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(num)
@@ -129,6 +124,11 @@ func _answer_button(i: int) -> Button:
 	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(cap)
+	var swc := CenterContainer.new()
+	swc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	swc.add_child(sw)
+	v.add_child(swc)
+	ForgeUI.juice(b)
 	b.mouse_entered.connect(func(): num.add_theme_color_override("font_color", tint))
 	b.mouse_exited.connect(func(): num.add_theme_color_override("font_color", ForgeUI.TEXT))
 	b.focus_entered.connect(func(): num.add_theme_color_override("font_color", tint))
@@ -145,6 +145,7 @@ func ask(floor_num: int) -> int:
 	_paused_before = get_tree().paused
 	get_tree().paused = true
 	ForgeUI.fade_in(_root, 0.22)
+	Sfx.play(&"rating_prompt")
 	var value: int = await answered
 	return value
 

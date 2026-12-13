@@ -31,8 +31,8 @@ const VARIANT_FLOORS: Array = [
 	Vector2i(9, 1), Vector2i(6, 2), Vector2i(7, 2), Vector2i(8, 2), Vector2i(9, 2),
 	Vector2i(0, 6), Vector2i(1, 6), Vector2i(2, 6), Vector2i(3, 6), Vector2i(0, 7), Vector2i(1, 7), Vector2i(2, 7), Vector2i(3, 7)
 ]
-const TORCH_PATH: String = "res://assets/tiles/torch/torch_%d.png"
-static var _torch_frames: SpriteFrames = null
+## Weighted plain floor tiles: (8,1) is the cleanest slab, the others add subtle wear.
+const PLAIN_WEIGHTS: Array = [5, 3, 2]
 
 var room_data: DungeonGenerator.RoomData = null
 var enemies_alive: int = 0
@@ -45,27 +45,31 @@ var telemetry_logger: Object = null
 @onready var room_trigger: Area2D = $RoomTrigger
 @onready var exit_portal: Area2D = $ExitPortal
 @onready var portal_sprite: Sprite2D = $ExitPortal/PortalSprite
+## Light, motes and the opening animation of the exit portal (scripts/env/PortalFX.gd).
+var portal_fx: PortalFX = null
 
 func _ready() -> void:
 	room_trigger.body_entered.connect(_on_player_entered_room)
 	if exit_portal:
 		exit_portal.body_entered.connect(_on_exit_portal_entered)
+		if portal_sprite:
+			portal_fx = PortalFX.new()
+			portal_fx.name = "PortalFX"
+			exit_portal.add_child(portal_fx)
+			exit_portal.move_child(portal_fx, 0) # light/motes behind the vortex sprite
+			portal_fx.setup(portal_sprite)
 
-func _process(delta: float) -> void:
-	# Animate Exit Portal vortex spin & pulse if present
+func _process(_delta: float) -> void:
+	# Exit portal: PortalFX animates the vortex (spin, pulse, light) and plays the opening burst
+	# the first frame the portal is open; the escape check stays here.
 	if exit_portal and exit_portal.visible and portal_sprite:
-		portal_sprite.rotation += delta * 1.6
 		var is_open = is_portal_open()
+		if portal_fx:
+			portal_fx.set_open(is_open)
 		if is_open:
 			for b in exit_portal.get_overlapping_bodies():
 				if b is Player:
 					_on_exit_portal_entered(b)
-			var pulse = 1.0 + sin(Time.get_ticks_msec() / 180.0) * 0.08
-			portal_sprite.scale = Vector2(pulse, pulse)
-			portal_sprite.modulate = Color(1.1, 1.0, 1.2, 1.0)
-		else:
-			portal_sprite.scale = Vector2(0.85, 0.85)
-			portal_sprite.modulate = Color(0.5, 0.35, 0.6, 0.45)
 
 func initialize_room(data: DungeonGenerator.RoomData, p_diff: DifficultyManager) -> void:
 	room_data = data
@@ -90,6 +94,8 @@ func initialize_room(data: DungeonGenerator.RoomData, p_diff: DifficultyManager)
 	spawn_entities(p_diff)
 	
 	_build_decor()
+	if portal_fx:
+		portal_fx.reset() # the first state seen after a (re)build snaps, without the burst
 
 	# Configure Exit Portal if Exit Room
 	if exit_portal:
@@ -113,7 +119,7 @@ func build_walls() -> void:
 	# Top / bottom rings (include the corner tiles, so they span the full width + 2 walls)
 	for side in ["N", "S"]:
 		var sy = -h/2 - t/2 if side == "N" else h/2 + t/2
-		if room_data.doors[side]:
+		if _has_door(side):
 			var seg_w = (w + 2.0 * t) / 2.0 - hd
 			_create_wall_segment(Vector2(-hd - seg_w/2, sy), Vector2(seg_w, t))
 			_create_wall_segment(Vector2(hd + seg_w/2, sy), Vector2(seg_w, t))
@@ -122,7 +128,7 @@ func build_walls() -> void:
 	# Left / right rings
 	for side in ["W", "E"]:
 		var sx = -w/2 - t/2 if side == "W" else w/2 + t/2
-		if room_data.doors[side]:
+		if _has_door(side):
 			var seg_h = h / 2.0 - hd
 			_create_wall_segment(Vector2(sx, -hd - seg_h/2), Vector2(t, seg_h))
 			_create_wall_segment(Vector2(sx, hd + seg_h/2), Vector2(t, seg_h))
@@ -130,14 +136,18 @@ func build_walls() -> void:
 			_create_wall_segment(Vector2(sx, 0), Vector2(t, h))
 	
 	# Corridor side walls (owned by the S / E room of each connection)
-	if room_data.doors["S"]:
+	if _has_door("S"):
 		var l = _corridor_len("S")
 		for sgn in [-1.0, 1.0]:
 			_create_wall_segment(Vector2(sgn * (hd + t/2), h/2 + l/2), Vector2(t, l))
-	if room_data.doors["E"]:
+	if _has_door("E"):
 		var l = _corridor_len("E")
 		for sgn in [-1.0, 1.0]:
 			_create_wall_segment(Vector2(w/2 + l/2, sgn * (hd + t/2)), Vector2(l, t))
+
+## Doors are read defensively: the generator may add loop doors on any side.
+func _has_door(side: String) -> bool:
+	return room_data != null and bool(room_data.doors.get(side, false))
 
 func _corridor_len(side: String) -> float:
 	return room_data.corridors.get(side, 160.0)
@@ -242,6 +252,8 @@ func _on_enemy_defeated(_enemy_node: Enemy) -> void:
 	emit_signal("enemy_killed")
 	if enemies_alive <= 0 and not room_data.is_cleared:
 		room_data.is_cleared = true
+		# The exit room's last kill opens the portal; any other room just falls quiet.
+		Sfx.play(&"portal_open" if room_data.room_type == DungeonGenerator.RoomType.EXIT else &"room_clear")
 		emit_signal("room_cleared", self)
 		queue_redraw()
 
@@ -289,9 +301,20 @@ func _tile_v(c: Vector2i, pos: Vector2) -> void:
 	_tile(c.x, c.y, pos)
 
 func _pick_floor(rng: RandomNumberGenerator) -> Vector2i:
-	# Mostly plain stone with an occasional cracked/variant tile (seeded, so stable across redraws).
-	if rng.randf() < 0.62:
-		return PLAIN_FLOORS[rng.randi() % PLAIN_FLOORS.size()]
+	# Mostly plain stone (weighted) with some cracked/variant tiles (seeded, stable across redraws).
+	# Hazard rooms are a little more broken; start/treasure rooms a little cleaner.
+	var plain := 0.62
+	if room_data != null:
+		match room_data.room_type:
+			DungeonGenerator.RoomType.HAZARD: plain = 0.5
+			DungeonGenerator.RoomType.START, DungeonGenerator.RoomType.TREASURE: plain = 0.7
+	if rng.randf() < plain:
+		var r := rng.randi() % 10
+		for k in PLAIN_WEIGHTS.size():
+			r -= PLAIN_WEIGHTS[k]
+			if r < 0:
+				return PLAIN_FLOORS[k]
+		return PLAIN_FLOORS[0]
 	return VARIANT_FLOORS[rng.randi() % VARIANT_FLOORS.size()]
 
 func _in_gap(center: float, door_open: bool) -> bool:
@@ -308,7 +331,7 @@ func _draw() -> void:
 	var hd = door_width / 2.0
 	var nx = int(round(w / TILE))
 	var ny = int(round(h / TILE))
-	var d = room_data.doors
+	var d = {"N": _has_door("N"), "S": _has_door("S"), "E": _has_door("E"), "W": _has_door("W")}
 	
 	# 1. Room floor. Cells next to a wall use the shadowed edge tiles (except in door gaps).
 	for j in range(ny):
@@ -378,36 +401,8 @@ func _draw() -> void:
 			_tile(1 + rng.randi() % 4, 0, Vector2(x, -hd - t))
 			_tile(1 + rng.randi() % 4, 4, Vector2(x, hd))
 
-## Animated wall torches on the north wall (never next to a door gap). Purely cosmetic.
+## Cosmetic dressing (torches, banners, props, lights, drips; scripts/env/RoomDecor.gd) and the
+## global ambient darkness (one CanvasModulate for the world canvas; scripts/env/Atmosphere.gd).
 func _build_decor() -> void:
-	var old = get_node_or_null("Decor")
-	if old:
-		old.queue_free()
-	var decor = Node2D.new()
-	decor.name = "Decor"
-	add_child(decor)
-	if _torch_frames == null:
-		_torch_frames = SpriteFrames.new()
-		_torch_frames.add_animation("burn")
-		_torch_frames.set_animation_speed("burn", 8.0)
-		_torch_frames.set_animation_loop("burn", true)
-		for i in range(1, 5):
-			_torch_frames.add_frame("burn", load(TORCH_PATH % i))
-	var rng = RandomNumberGenerator.new()
-	rng.seed = room_data.visual_seed + 17
-	var n = clampi(int(room_width / 256.0), 2, 4)
-	var span = room_width / float(n)
-	for k in range(n):
-		var x = round((-room_width/2 + span * (k + 0.5) + rng.randf_range(-24.0, 24.0)) / TILE) * TILE
-		if room_data.doors["N"] and absf(x) < door_width / 2.0 + TILE * 1.5:
-			continue
-		var sp = AnimatedSprite2D.new()
-		sp.sprite_frames = _torch_frames
-		sp.animation = "burn"
-		sp.scale = Vector2(2, 2)
-		sp.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-		sp.position = Vector2(x, -room_height/2 - DungeonGenerator.WALL_THICK/2.0 - 2.0)
-		sp.frame = rng.randi() % 4
-		sp.speed_scale = rng.randf_range(0.85, 1.15)
-		decor.add_child(sp)
-		sp.play("burn")
+	RoomDecor.build_for(self)
+	Atmosphere.ensure(self)

@@ -22,6 +22,15 @@ class RoomData:
 	var corridors: Dictionary = {}
 	## Seed for purely cosmetic randomness (floor variants, torch placement).
 	var visual_seed: int = 0
+	## On THE critical path: one shortest start->exit door path (FORGE prefers the main path it was
+	## built from when a loop creates an equally short alternative). Start and exit are always on it.
+	var on_critical_path: bool = false
+	## Off the critical path: a side branch the player can skip (FORGE puts treasure here first).
+	var is_optional: bool = false
+	## depth / exit depth, 0 at the start, 1 at the exit (FORGE pacing key).
+	var path_progress: float = 0.0
+	## FORGE only: the critical-path room just before the exit (few enemies, pickups first).
+	var is_breather: bool = false
 
 const WALL_THICK: float = 32.0
 const DOOR_WIDTH: float = 96.0
@@ -33,6 +42,8 @@ const HEIGHT_STEPS: Array = [416, 480, 544, 608, 672]
 const MIN_ROOM_SIZE: Vector2 = Vector2(560, 400)
 const MAX_ROOM_SIZE: Vector2 = Vector2(1120, 720)
 const LAYOUT_ATTEMPTS: int = 24
+## FORGE: extra (loop) doors per floor, chosen uniformly in 0..max_loops_for(count).
+const LOOP_TRY_LIMIT: int = 2
 
 const DIRS: Array = [
 	{"dir": Vector2i(0, -1), "name": "N", "opp": "S"},
@@ -52,6 +63,10 @@ var bsp_max_rooms: int = 9
 var rooms: Dictionary = {} # Vector2i -> RoomData
 var start_room_pos: Vector2i = Vector2i.ZERO
 var exit_room_pos: Vector2i = Vector2i.ZERO
+## FORGE: number of loop doors added to the last generated floor (0 for BSP).
+var loops_added: int = 0
+var _forge_exit_pos: Vector2i = Vector2i.ZERO
+var _main_path: Dictionary = {} # FORGE: cells of the built main path (tie-break for _tag_paths)
 
 ## Minimum gap between the interior edges of two grid-adjacent rooms (two 32 px wall rings plus
 ## at least 96 px of open corridor). Real corridor lengths vary per door, see RoomData.corridors.
@@ -62,42 +77,52 @@ var corridor_spacing: float = 160.0
 ## still passes it explicitly so this function stays testable in isolation.
 func generate_dungeon(p_diff: DifficultyManager, target_room_count: int = 6) -> Dictionary:
 	rooms.clear()
-	var use_bsp: bool = layout_mode == LAYOUT_BSP
-	var bsp_sizes: Dictionary = {}
+	loops_added = 0
+	if layout_mode == LAYOUT_BSP:
+		return _generate_bsp(p_diff)
 
-	# 1. Generate the room layout. FORGE: random walk with branching, retried (bounded,
-	#    deterministic under the global seed) until the exit would sit deep in the graph.
-	#    BSP baseline: BSPGenerator picks its own room count (bsp_min_rooms..bsp_max_rooms) and
-	#    ignores target_room_count.
-	var min_depth: int = 2 if target_room_count >= 3 else (1 if target_room_count == 2 else 0)
-	var goal_depth: int = maxi(min_depth, int(ceil(target_room_count * 0.5)))
-	var best: Dictionary = {}
-	var best_score: int = -1
-	if use_bsp:
-		best = _bsp_layout(bsp_sizes)
-		target_room_count = best.size()
-	for attempt in range(0 if use_bsp else LAYOUT_ATTEMPTS):
-		var layout = _random_layout(target_room_count)
-		var depths = bfs_depths(layout, Vector2i.ZERO)
-		var max_d = 0
-		for d in depths.values():
-			max_d = maxi(max_d, d)
-		var cand = _pick_exit(layout, depths, max_d)
-		var hidden = (cand.x != 0 and cand.y != 0)
-		var score = max_d * 2 + (1 if hidden else 0)
-		if max_d >= min_depth and score > best_score:
-			best = layout
-			best_score = score
-		# Accept early when deep enough and (while we still have attempts) not in line with the start.
-		if max_d >= goal_depth and (hidden or attempt >= LAYOUT_ATTEMPTS / 2):
-			best = layout
+	# 1. FORGE layout: a critical path of guaranteed length is built first, then dead-end side
+	#    branches (strictly shallower than the exit), then 0-2 loop doors that may not shortcut the
+	#    path below min_critical_depth(). Deterministic under the global seed.
+	target_room_count = maxi(1, target_room_count)
+	var min_d: int = min_critical_depth(target_room_count)
+	var max_d: int = maxi(min_d, mini(target_room_count - 1, int(ceil(target_room_count * 0.6))))
+	var path_len: int = randi_range(min_d, max_d)
+	var built: Dictionary = {}
+	for attempt in range(LAYOUT_ATTEMPTS):
+		built = _try_forge_layout(target_room_count, path_len)
+		if not built.is_empty():
 			break
-	if best.is_empty():
-		best = _chain_layout(target_room_count)
-	rooms = best
+	if built.is_empty():
+		built = _fallback_forge_layout(target_room_count, path_len)
+	rooms = built
+	start_room_pos = Vector2i.ZERO
+	exit_room_pos = _forge_exit_pos
+	loops_added = _add_loops(target_room_count, min_d)
+
+	# 2. Depths / critical path tags. Exit stays the unique deepest room (branches are built
+	#    shallower and loops are rejected otherwise).
+	_tag_paths()
+	if exit_room_pos != start_room_pos:
+		rooms[exit_room_pos].room_type = RoomType.EXIT
+
+	# 3. Room types + enemy/hazard/pickup counts, paced along the critical path.
+	_assign_types_paced(p_diff)
+
+	# 4. Per-room sizes, then world positions / per-door corridor lengths.
+	_assign_sizes(target_room_count)
+	_layout_world()
+	for pos in rooms.keys():
+		rooms[pos].visual_seed = randi()
+	return rooms
+
+## BSP research baseline. Byte-for-byte the pre-pacing pipeline (same RNG call order): do not change.
+func _generate_bsp(p_diff: DifficultyManager) -> Dictionary:
+	var bsp_sizes: Dictionary = {}
+	rooms = _bsp_layout(bsp_sizes)
 	start_room_pos = Vector2i.ZERO
 
-	# 2. Exit = a room at the maximum BFS depth (door-graph distance), never the grid-Manhattan one.
+	# Exit = a room at the maximum BFS depth (door-graph distance), never the grid-Manhattan one.
 	var depth_map = bfs_depths(rooms, start_room_pos)
 	var max_depth = 0
 	for pos in rooms.keys():
@@ -105,20 +130,30 @@ func generate_dungeon(p_diff: DifficultyManager, target_room_count: int = 6) -> 
 		max_depth = maxi(max_depth, depth_map[pos])
 	exit_room_pos = _pick_exit(rooms, depth_map, max_depth)
 	rooms[exit_room_pos].room_type = RoomType.EXIT
-	
-	# 3. Assign Room Types & Difficulty Parameters (Vectors E & M)
+	_tag_paths() # pure bookkeeping, no RNG
+
+	_assign_types_legacy(p_diff)
+	for pos in rooms.keys():
+		rooms[pos].size = bsp_sizes[pos] # BSP: room size follows the leaf size
+	_layout_world()
+	for pos in rooms.keys():
+		rooms[pos].visual_seed = randi()
+	return rooms
+
+## Original (shuffle-based) type assignment. Kept unchanged for the BSP baseline.
+func _assign_types_legacy(p_diff: DifficultyManager) -> void:
 	var available_keys = []
 	for pos in rooms.keys():
 		if pos != start_room_pos and pos != exit_room_pos:
 			available_keys.append(pos)
 	available_keys.shuffle()
-	
+
 	# Determine special room ratios based on environmental vector M
 	# High hazard density -> More hazard-heavy rooms
 	# Low resource scarcity -> More treasure rooms with health pickups
 	var num_hazard_rooms = clampi(int(p_diff.hazard_density * float(available_keys.size())), 1, available_keys.size())
 	var num_treasure_rooms = clampi(int((1.0 - p_diff.resource_scarcity) * 2.5), 1, 3)
-	
+
 	for i in range(available_keys.size()):
 		var pos = available_keys[i]
 		var r = rooms[pos]
@@ -135,22 +170,136 @@ func generate_dungeon(p_diff: DifficultyManager, target_room_count: int = 6) -> 
 			r.enemies_count = _scale_enemies(randi_range(2, 5), p_diff)
 			r.hazards_count = clampi(int(p_diff.hazard_density * 4.0), 0, 4)
 			r.pickups_count = 1 if randf() > p_diff.resource_scarcity else 0
-			
+
 	# Configure Exit Room
 	rooms[exit_room_pos].enemies_count = _scale_enemies(clampi(int(3 + p_diff.hazard_density * 3.0), 3, 6), p_diff)
 	rooms[exit_room_pos].hazards_count = clampi(int(p_diff.hazard_density * 6.0), 1, 6)
-	
-	# 4. Per-room sizes, then world positions / per-door corridor lengths.
-	if use_bsp:
-		for pos in rooms.keys():
-			rooms[pos].size = bsp_sizes[pos] # BSP: room size follows the leaf size
-	else:
-		_assign_sizes(target_room_count)
-	_layout_world()
+
+## FORGE pacing. The NUMBER of hazard / treasure / combat rooms and every per-room draw use exactly
+## the legacy formulas and distributions (so the expected per-floor totals the PPO/Judge sim models,
+## ml_spike/train_ppo_difficulty.py::_room_layout, are unchanged); only WHERE things go changes:
+##   * treasure -> optional dead-end branches first, then other optional rooms, then the breather
+##   * hazard   -> middle of the critical path, spaced (no two door-adjacent if avoidable),
+##                 never the breather / first room if avoidable
+##   * enemy counts (per type) sorted ascending by path_progress: easy near the start, ramping up,
+##                 the breather gets the smallest draw
+##   * combat-room pickups go to the breather first, then the deepest rooms
+func _assign_types_paced(p_diff: DifficultyManager) -> void:
+	var keys: Array = []
 	for pos in rooms.keys():
-		rooms[pos].visual_seed = randi()
-		
-	return rooms
+		if pos != start_room_pos and pos != exit_room_pos:
+			keys.append(pos)
+	var avail: int = keys.size()
+	if exit_room_pos != start_room_pos:
+		_configure_exit(p_diff)
+	if avail == 0:
+		return
+	var n_haz: int = clampi(int(p_diff.hazard_density * float(avail)), 1, avail)
+	var n_tre: int = mini(clampi(int((1.0 - p_diff.resource_scarcity) * 2.5), 1, 3), avail - n_haz)
+	var degree: Dictionary = {}
+	for pos in keys:
+		var n := 0
+		for dn in ["N", "S", "E", "W"]:
+			if rooms[pos].doors[dn]:
+				n += 1
+		degree[pos] = n
+
+	var free: Array = keys.duplicate()
+	# Treasure: optional dead ends (deepest first) > optional > breather > anything.
+	var treasure: Array = []
+	for i in range(n_tre):
+		var best_pos = null
+		var best_s := -INF
+		for pos in free:
+			var r: RoomData = rooms[pos]
+			var sc: float = r.path_progress * 10.0 + randf()
+			if r.is_optional:
+				sc += 100.0 + (50.0 if degree[pos] == 1 else 0.0)
+			elif r.is_breather:
+				sc += 40.0
+			if sc > best_s:
+				best_s = sc
+				best_pos = pos
+		treasure.append(best_pos)
+		free.erase(best_pos)
+	# Hazard: mid critical path, spaced apart.
+	var hazard: Array = []
+	for i in range(n_haz):
+		var best_pos = null
+		var best_s := -INF
+		for pos in free:
+			var r: RoomData = rooms[pos]
+			var sc: float = 60.0 - absf(r.path_progress - 0.55) * 80.0 + randf() * 8.0
+			if r.on_critical_path:
+				sc += 40.0
+			if r.is_breather:
+				sc -= 200.0
+			if r.depth == 1:
+				sc -= 25.0
+			for h in hazard:
+				if _door_adjacent(pos, h):
+					sc -= 60.0
+			if sc > best_s:
+				best_s = sc
+				best_pos = pos
+		hazard.append(best_pos)
+		free.erase(best_pos)
+	var combat: Array = free
+
+	for pos in hazard:
+		rooms[pos].room_type = RoomType.HAZARD
+		rooms[pos].hazards_count = clampi(int(p_diff.hazard_density * 10.0), 3, 10)
+	for pos in treasure:
+		rooms[pos].room_type = RoomType.TREASURE
+		rooms[pos].pickups_count = randi_range(2, 4)
+	for pos in combat:
+		rooms[pos].room_type = RoomType.COMBAT
+		rooms[pos].hazards_count = clampi(int(p_diff.hazard_density * 4.0), 0, 4)
+
+	_ramp_enemies(hazard, 1, 3, p_diff)
+	_ramp_enemies(treasure, 1, 2, p_diff)
+	_ramp_enemies(combat, 2, 5, p_diff)
+
+	# Combat pickups: same per-room draw as before, redistributed (breather first, then deepest).
+	var n_pick := 0
+	for pos in combat:
+		if randf() > p_diff.resource_scarcity:
+			n_pick += 1
+	var order: Array = combat.duplicate()
+	order.sort_custom(func(a, b): return _pickup_key(a) > _pickup_key(b))
+	for i in range(order.size()):
+		rooms[order[i]].pickups_count = 1 if i < n_pick else 0
+
+func _configure_exit(p_diff: DifficultyManager) -> void:
+	rooms[exit_room_pos].enemies_count = _scale_enemies(clampi(int(3 + p_diff.hazard_density * 3.0), 3, 6), p_diff)
+	rooms[exit_room_pos].hazards_count = clampi(int(p_diff.hazard_density * 6.0), 1, 6)
+
+## Pickup priority: the breather first, then the deepest rooms.
+func _pickup_key(pos: Vector2i) -> float:
+	return 2.0 if rooms[pos].is_breather else rooms[pos].path_progress
+
+## Pacing key: progress along the path; the breather sorts below everything.
+func _intensity(pos: Vector2i) -> float:
+	var r: RoomData = rooms[pos]
+	return -1.0 if r.is_breather else r.path_progress
+
+## Draws one base count per room (same distribution as the legacy per-room draw), then hands the
+## smallest draws to the earliest rooms, so the total is unchanged but the floor ramps up.
+func _ramp_enemies(group: Array, lo: int, hi: int, p_diff: DifficultyManager) -> void:
+	var draws: Array = []
+	for i in range(group.size()):
+		draws.append(randi_range(lo, hi))
+	draws.sort()
+	var order: Array = group.duplicate()
+	order.sort_custom(func(a, b): return _intensity(a) < _intensity(b))
+	for i in range(order.size()):
+		rooms[order[i]].enemies_count = _scale_enemies(draws[i], p_diff)
+
+func _door_adjacent(a: Vector2i, b: Vector2i) -> bool:
+	for d in DIRS:
+		if a + d.dir == b:
+			return rooms[a].doors[d.name]
+	return false
 
 ## Applies the PPO-controlled enemy_count_scale on top of the base random count,
 ## keeping at least 1 enemy in rooms that were meant to have any.
@@ -183,25 +332,176 @@ func _connect(layout: Dictionary, parent_pos: Vector2i, d: Dictionary) -> Vector
 	layout[np].doors[d.opp] = true
 	return np
 
-## Random walk with branching. Half of the time the walk extends the most recently added room
-## (grows long corridors of rooms); otherwise it branches from any open room.
-func _random_layout(count: int) -> Dictionary:
+## Hard lower bound on the start->exit door distance of a FORGE floor with `count` rooms.
+static func min_critical_depth(count: int) -> int:
+	if count <= 1:
+		return 0
+	if count == 2:
+		return 1
+	return maxi(2, int(ceil(count * 0.5)))
+
+static func max_loops_for(count: int) -> int:
+	if count < 5:
+		return 0
+	return 1 if count < 7 else LOOP_TRY_LIMIT
+
+## FORGE layout, one try: a self-avoiding walk of `path_len` doors (the critical path, ending on a
+## cell not in line with the start), then side branches grown from non-exit rooms so that every
+## branch room stays strictly shallower than the exit. Returns {} if the walk boxed itself in.
+func _try_forge_layout(count: int, path_len: int) -> Dictionary:
 	var layout = _make_start()
-	var queue: Array[Vector2i] = [Vector2i.ZERO]
-	var dirs = DIRS.duplicate()
-	while layout.size() < count and not queue.is_empty():
-		var pick_idx = queue.size() - 1 if randf() < 0.5 else randi() % queue.size()
-		var parent_pos = queue[pick_idx]
-		dirs.shuffle()
-		var placed = false
-		for d in dirs:
-			if not layout.has(parent_pos + d.dir):
-				queue.append(_connect(layout, parent_pos, d))
-				placed = true
-				break
-		if not placed:
-			queue.remove_at(pick_idx)
+	var depth: Dictionary = {Vector2i.ZERO: 0}
+	var cur := Vector2i.ZERO
+	_main_path = {cur: true}
+	for step in range(path_len):
+		var options: Array = []
+		for d in DIRS:
+			var np: Vector2i = cur + d.dir
+			if layout.has(np):
+				continue
+			if step == path_len - 1 and path_len >= 2 and (np.x == 0 or np.y == 0):
+				continue # exit must not be in line with the start
+			options.append(d)
+		if options.is_empty():
+			return {}
+		cur = _connect(layout, cur, options[randi() % options.size()])
+		depth[cur] = step + 1
+		_main_path[cur] = true
+	_forge_exit_pos = cur
+	if not _grow_branches(layout, depth, count, path_len, cur):
+		return {}
 	return layout
+
+## Grows optional side rooms until the layout has `count` rooms. A branch keeps extending its last
+## room 40% of the time (longer side passages), otherwise it starts from any eligible room.
+func _grow_branches(layout: Dictionary, depth: Dictionary, count: int, path_len: int, exit_pos: Vector2i) -> bool:
+	var last = null
+	var guard := 0
+	while layout.size() < count:
+		guard += 1
+		if guard > 64:
+			return false
+		var cands: Array = []
+		for pos in layout.keys():
+			if pos == exit_pos or depth[pos] + 1 >= path_len:
+				continue
+			for d in DIRS:
+				if not layout.has(pos + d.dir):
+					cands.append(pos)
+					break
+		if cands.is_empty():
+			return false
+		var parent: Vector2i = cands[randi() % cands.size()]
+		if last != null and last in cands and randf() < 0.4:
+			parent = last
+		var dirs: Array = DIRS.duplicate()
+		dirs.shuffle()
+		for d in dirs:
+			if not layout.has(parent + d.dir):
+				last = _connect(layout, parent, d)
+				depth[last] = depth[parent] + 1
+				break
+	return true
+
+## Deterministic last resort (never needed in the CI sweep): straight east path with a final step
+## south (exit off-axis), branches hung north then south of the path rooms.
+func _fallback_forge_layout(count: int, path_len: int) -> Dictionary:
+	var layout = _make_start()
+	var pos := Vector2i.ZERO
+	_main_path = {pos: true}
+	for i in range(path_len):
+		pos = _connect(layout, pos, DIRS[1] if (i == path_len - 1 and path_len >= 2) else DIRS[2])
+		_main_path[pos] = true
+	_forge_exit_pos = pos
+	for side in [DIRS[0], DIRS[1]]:
+		for x in range(maxi(0, path_len - 1)):
+			if layout.size() >= count:
+				return layout
+			var p := Vector2i(x, 0)
+			if layout.has(p) and not layout.has(p + side.dir) and x + 1 < path_len:
+				_connect(layout, p, side)
+	while layout.size() < count: # unreachable for count <= 2 * path_len - 1; keeps the count exact
+		pos = _connect(layout, pos, DIRS[2])
+		_forge_exit_pos = pos
+		_main_path[pos] = true
+	return layout
+
+## Adds 0..max_loops_for(count) extra doors between grid-adjacent, not-yet-connected rooms. The exit
+## is never part of a loop (so it stays a one-door end room), start<->exit is never joined, and a
+## loop is rejected if the exit's BFS depth would drop below `min_d` or the exit would stop being the
+## unique deepest room.
+func _add_loops(count: int, min_d: int) -> int:
+	var max_loops := max_loops_for(count)
+	if max_loops == 0:
+		return 0
+	var want := randi_range(0, max_loops)
+	if want == 0:
+		return 0
+	var cands: Array = []
+	for pos in rooms.keys():
+		for d in [DIRS[1], DIRS[2]]: # S and E: each unordered pair once
+			var np: Vector2i = pos + d.dir
+			if not rooms.has(np) or rooms[pos].doors[d.name]:
+				continue
+			if pos == exit_room_pos or np == exit_room_pos:
+				continue
+			cands.append([pos, d])
+	cands.shuffle()
+	var added := 0
+	for c in cands:
+		if added >= want:
+			break
+		var a: Vector2i = c[0]
+		var d: Dictionary = c[1]
+		var b: Vector2i = a + d.dir
+		rooms[a].doors[d.name] = true
+		rooms[b].doors[d.opp] = true
+		if _exit_ok(min_d):
+			added += 1
+		else:
+			rooms[a].doors[d.name] = false
+			rooms[b].doors[d.opp] = false
+	return added
+
+func _exit_ok(min_d: int) -> bool:
+	var depths := bfs_depths(rooms, start_room_pos)
+	var ed: int = depths.get(exit_room_pos, -1)
+	if ed < min_d:
+		return false
+	for pos in depths.keys():
+		if pos != exit_room_pos and depths[pos] >= ed:
+			return false
+	return true
+
+## Fills depth / on_critical_path / is_optional / path_progress / is_breather. No RNG.
+## The critical path is traced back from the exit along strictly decreasing BFS depth, preferring
+## main-path cells (FORGE) and otherwise DIRS order, so it is one well-defined shortest path.
+func _tag_paths() -> void:
+	var from_start := bfs_depths(rooms, start_room_pos)
+	var ed: int = from_start.get(exit_room_pos, 0)
+	for pos in rooms.keys():
+		var r: RoomData = rooms[pos]
+		r.depth = from_start.get(pos, -1)
+		r.on_critical_path = false
+		r.path_progress = float(r.depth) / float(ed) if ed > 0 else 0.0
+		r.is_breather = false
+	var cur: Vector2i = exit_room_pos
+	rooms[cur].on_critical_path = true
+	while cur != start_room_pos:
+		var nxt = null
+		for d in DIRS:
+			var nb: Vector2i = cur + d.dir
+			if rooms[cur].doors[d.name] and rooms.has(nb) and from_start.get(nb, -1) == from_start[cur] - 1:
+				if nxt == null or (layout_mode != LAYOUT_BSP and _main_path.has(nb) and not _main_path.has(nxt)):
+					nxt = nb
+		if nxt == null:
+			break # disconnected exit: cannot happen for generated layouts
+		cur = nxt
+		rooms[cur].on_critical_path = true
+		if from_start[cur] == ed - 1 and cur != start_room_pos and layout_mode != LAYOUT_BSP:
+			rooms[cur].is_breather = true
+	for pos in rooms.keys():
+		rooms[pos].is_optional = not rooms[pos].on_critical_path
 
 ## BSP baseline layout as RoomData (start at grid 0,0). Fills `sizes_out` with pos -> size.
 func _bsp_layout(sizes_out: Dictionary) -> Dictionary:
@@ -216,14 +516,6 @@ func _bsp_layout(sizes_out: Dictionary) -> Dictionary:
 		for dn in ["N", "S", "E", "W"]:
 			layout[pos].doors[dn] = bool(data.doors[pos][dn])
 		sizes_out[pos] = data.sizes[pos]
-	return layout
-
-## Last-resort layout: a straight line of rooms (depth = count - 1).
-func _chain_layout(count: int) -> Dictionary:
-	var layout = _make_start()
-	var pos = Vector2i.ZERO
-	for i in range(count - 1):
-		pos = _connect(layout, pos, DIRS[2])
 	return layout
 
 ## BFS over the door graph. Returns Vector2i -> depth (number of doors from `from`).

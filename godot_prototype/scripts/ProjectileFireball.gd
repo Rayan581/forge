@@ -39,16 +39,20 @@ func _physics_process(delta: float) -> void:
 
 func _on_body_entered(body: Node2D) -> void:
 	if body is Player:
+		Sfx.play_at(&"fireball_impact", global_position)
+		ImpactFX.hit_sparks(get_parent(), global_position, direction, Color(1.0, 0.5, 0.1))
 		body.take_damage(damage, direction)
 		queue_free()
 	elif body is StaticBody2D:
 		# Grace period of 0.08s prevents instant deletion if spawned near room wall
 		if current_lifetime > 0.08:
+			Sfx.play_at(&"fireball_impact", global_position)
+			ImpactFX.hit_sparks(get_parent(), global_position, -direction, Color(1.0, 0.45, 0.1))
 			queue_free()
 
 func _draw() -> void:
-	# Trailing fiery embers / outer heat aura
-	var pulse = sin(Time.get_ticks_msec() / 70.0) * 2.0
-	draw_circle(Vector2(-6, 0), 10.0 + pulse, Color(1.0, 0.45, 0.1, 0.35))
-	draw_circle(Vector2(-12, 0), 6.0, Color(1.0, 0.25, 0.05, 0.25))
-	draw_circle(Vector2(-18, 0), 3.0, Color(0.8, 0.15, 0.05, 0.15))
+	# Trailing fiery embers / outer heat aura, as stepped pixel discs (art-pixel grid)
+	var pulse: float = round(sin(Time.get_ticks_msec() / 70.0)) * 2.0
+	PixelDraw.disc(self, Vector2(-6, 0), 10.0 + pulse, Color(1.0, 0.45, 0.1, 0.3))
+	PixelDraw.disc(self, Vector2(-14, 0), 6.0, Color(1.0, 0.28, 0.06, 0.25))
+	PixelDraw.disc(self, Vector2(-22, 0), 4.0, Color(0.8, 0.15, 0.05, 0.18))

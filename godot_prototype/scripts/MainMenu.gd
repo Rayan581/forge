@@ -12,9 +12,9 @@ signal exit_game_requested
 ## Kept for Main's wiring; consent is now asked per run by Main, not changed from this menu.
 signal settings_changed
 
-enum Tab { HOW_TO_PLAY, CONTROLS, ABOUT, PRIVACY }
+enum Tab { HOW_TO_PLAY, CONTROLS, ABOUT, PRIVACY, SETTINGS }
 
-const TAB_TITLES := ["How to Play", "Controls", "About", "Data & Privacy"]
+const TAB_TITLES := ["How to Play", "Controls", "About", "Data & Privacy", "Settings"]
 const BACKDROP := "res://assets/ui/menu_backdrop.png"
 
 var settings: GameSettings = null
@@ -34,6 +34,10 @@ var _hero: AnimatedSprite2D
 var _time: float = 0.0
 var _privacy_status: Label
 var _starting: bool = false
+var _front_buttons: Array = []
+var _guide_close: Button
+## Focus to restore when the guide closes (the front button that opened it).
+var _guide_return: Control = null
 
 func _ready() -> void:
 	layer = 5
@@ -57,6 +61,7 @@ func is_guide_open() -> bool:
 func _build() -> void:
 	_root = Control.new()
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.theme = ForgeUI.theme()
 	add_child(_root)
 	_build_backdrop()
 	_build_showcase()
@@ -246,7 +251,11 @@ func _build_front() -> void:
 	_title.add_theme_constant_override("shadow_offset_y", 6)
 	col.add_child(_title)
 	col.add_child(ForgeUI.label("Every floor is forged from how you play.", 19, ForgeUI.MUTED))
-	col.add_child(ForgeUI.spacer(44))
+	col.add_child(ForgeUI.spacer(18))
+	var accent := ForgeUI.rule(72, Color(ForgeUI.GOLD, 0.7))
+	accent.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	col.add_child(accent)
+	col.add_child(ForgeUI.spacer(26))
 
 	var buttons := ForgeUI.vbox(12)
 	buttons.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -261,22 +270,30 @@ func _build_front() -> void:
 	var b_priv := ForgeUI.button("Data & Privacy", false, Vector2(320, 48))
 	b_priv.pressed.connect(func(): open_guide(Tab.PRIVACY))
 	buttons.add_child(b_priv)
+	var b_sound := ForgeUI.button("Settings", false, Vector2(320, 48))
+	b_sound.pressed.connect(func(): open_guide(Tab.SETTINGS))
+	buttons.add_child(b_sound)
 	var b_quit := ForgeUI.button("Quit", false, Vector2(320, 48))
 	b_quit.pressed.connect(_on_quit)
 	buttons.add_child(b_quit)
+	_front_buttons = [_btn_play, b_how, b_priv, b_sound, b_quit]
+	ForgeUI.chain_focus(_front_buttons)
+	# Small key hint under the buttons for keyboard / gamepad players.
+	buttons.add_child(ForgeUI.spacer(10))
+	buttons.add_child(ForgeUI.key_hint([["↑↓", "choose"], ["Enter", "select"], ["Esc", "back"]]))
 
-	# Footer: version + institution (left), data-sharing status chip (right).
+	# Footer: version + institution (left), data-sharing status chip (right). Anchored to the
+	# bottom edge (not an absolute y) so it stays put at any window size.
 	var footer := ForgeUI.label("v%s  ·  FAST-NUCES Islamabad  ·  Final Year Project" % BuildInfo.version(), 12, ForgeUI.DIM)
 	footer.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	footer.position = Vector2(120, 720 - 44)
+	footer.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	footer.offset_left = 120
+	footer.offset_bottom = -30
+	footer.offset_top = -30
 	_front.add_child(footer)
 
-	_status_chip = Button.new()
-	_status_chip.flat = true
+	_status_chip = ForgeUI.ghost_button("")
 	_status_chip.focus_mode = Control.FOCUS_NONE
-	_status_chip.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	if ForgeUI.inter():
-		_status_chip.add_theme_font_override("font", ForgeUI.inter())
 	_status_chip.add_theme_font_size_override("font_size", 12)
 	_status_chip.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	_status_chip.grow_horizontal = Control.GROW_DIRECTION_BEGIN
@@ -315,18 +332,25 @@ func _build_guide() -> void:
 		var tb := ForgeUI.tab_button(TAB_TITLES[i], group)
 		var idx := i
 		tb.pressed.connect(func(): _show_tab(idx))
+		# Arrow keys / D-pad along the tab row switch the page straight away.
+		tb.focus_entered.connect(func():
+			if _guide.visible:
+				_show_tab(idx))
 		header.add_child(tb)
 		_tab_buttons.append(tb)
 	var grow := Control.new()
 	grow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(grow)
-	var close := ForgeUI.button("✕", false, Vector2(40, 40))
+	var close := ForgeUI.button("✕", false, Vector2(44, 40))
 	close.add_theme_font_size_override("font_size", 15)
 	if ForgeUI.inter():
 		close.add_theme_font_override("font", ForgeUI.inter())
+	close.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	close.tooltip_text = "Close (Esc)"
 	close.pressed.connect(close_guide)
 	header.add_child(close)
+	_guide_close = close
+	ForgeUI.chain_focus(_tab_buttons + [close], false)
 	col.add_child(ForgeUI.rule(0))
 
 	var body := MarginContainer.new()
@@ -340,7 +364,7 @@ func _build_guide() -> void:
 	stack.custom_minimum_size = Vector2(820, 410)
 	body.add_child(stack)
 
-	_pages = [_page_how_to_play(), _page_controls(), _page_about(), _page_privacy()]
+	_pages = [_page_how_to_play(), _page_controls(), _page_about(), _page_privacy(), _page_settings()]
 	for p in _pages:
 		p.set_anchors_preset(Control.PRESET_FULL_RECT)
 		stack.add_child(p)
@@ -367,18 +391,18 @@ func _page_how_to_play() -> Control:
 
 func _step_card(num: String, title: String, text: String) -> PanelContainer:
 	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", ForgeUI.box(12, ForgeUI.PANEL_SOFT, ForgeUI.BORDER, 1, 22))
+	card.theme_type_variation = &"InsetPanel"
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var v := ForgeUI.vbox(10)
 	card.add_child(v)
-	v.add_child(ForgeUI.label(num, 26, ForgeUI.GOLD, true))
+	v.add_child(ForgeUI.pixel_label(num, 34, ForgeUI.GOLD))
 	v.add_child(ForgeUI.label(title, 19, ForgeUI.TEXT, true))
 	v.add_child(ForgeUI.paragraph(text, 14, 220))
 	return card
 
 func _chip(text: String) -> PanelContainer:
 	var p := PanelContainer.new()
-	var s := ForgeUI.box(20, Color(1, 1, 1, 0.04), ForgeUI.BORDER, 1, 0)
+	var s := ForgeUI.pixel_box(Color(1, 1, 1, 0.04), ForgeUI.BORDER, 2, 0)
 	s.content_margin_left = 12
 	s.content_margin_right = 12
 	s.content_margin_top = 3
@@ -396,10 +420,29 @@ func _page_controls() -> Control:
 	page.add_child(_control_row("Move", [["W", "A", "S", "D"], ["↑", "←", "↓", "→"]]))
 	page.add_child(_control_row("Attack", [["Left click"], ["J"]]))
 	page.add_child(_control_row("Dodge roll", [["Space"], ["Shift"]]))
+	page.add_child(_control_row("Pause", [["Esc"]]))
+	page.add_child(_control_row("Mute sound", [["M"]]))
 	if BuildInfo.dev_tools_enabled():
 		page.add_child(_control_row("Developer panel", [["Tab"]]))
 	page.add_child(ForgeUI.spacer(6))
 	page.add_child(ForgeUI.paragraph("Tip: dodging makes you briefly untouchable. Time it through fireballs and Brute slams.", 14, 760, ForgeUI.DIM))
+	return page
+
+func _page_settings() -> Control:
+	var page := ForgeUI.vbox(14)
+	var head := ForgeUI.vbox(6)
+	head.add_child(ForgeUI.overline("Sound & comfort"))
+	head.add_child(ForgeUI.label("Settings", 28, ForgeUI.TEXT, true))
+	page.add_child(head)
+	var audio := AudioSettings.new(200.0, 380.0)
+	page.add_child(audio)
+	page.add_child(ForgeUI.paragraph("The music follows the dungeon: a combat layer joins when enemies notice you, and floors the AI judges harder carry a tenser undercurrent. Press M at any time to mute.", 14, 760, ForgeUI.DIM))
+	page.add_child(ForgeUI.rule(0, Color(ForgeUI.BORDER, 0.6)))
+	page.add_child(ForgeUI.overline("Accessibility", ForgeUI.MUTED))
+	var access := AccessibilitySettings.new()
+	page.add_child(access)
+	page.add_child(ForgeUI.paragraph("Turn screen shake off if camera motion is uncomfortable. The pause menu (Esc) has the same settings.", 14, 760, ForgeUI.DIM))
+	ForgeUI.chain_focus(audio.focusables() + access.focusables(), true, false)
 	return page
 
 func _control_row(action: String, alternatives: Array) -> Control:
@@ -493,19 +536,27 @@ func show_menu() -> void:
 	_btn_play.call_deferred("grab_focus")
 
 func open_guide(tab: int = Tab.HOW_TO_PLAY) -> void:
+	var f := get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+	_guide_return = f if f in _front_buttons else null
 	_guide.visible = true
 	_show_tab(tab)
 	ForgeUI.fade_in(_guide, 0.2)
+	ForgeUI.pop_in(_guide_panel, 0.22)
 	_tab_buttons[tab].grab_focus()
 
 func close_guide() -> void:
 	_guide.visible = false
-	_btn_play.grab_focus()
+	if is_instance_valid(_guide_return) and _guide_return.is_visible_in_tree():
+		_guide_return.grab_focus()
+	else:
+		_btn_play.grab_focus()
 
 func _show_tab(tab: int) -> void:
 	for i in range(_pages.size()):
 		_pages[i].visible = (i == tab)
-	_tab_buttons[tab].set_pressed_no_signal(true)
+	# set_pressed_no_signal bypasses the ButtonGroup, so un-press the other tabs explicitly.
+	for i in range(_tab_buttons.size()):
+		_tab_buttons[i].set_pressed_no_signal(i == tab)
 
 ## Re-reads settings into the chip and the privacy tab (call after the consent screen).
 func refresh_settings() -> void:

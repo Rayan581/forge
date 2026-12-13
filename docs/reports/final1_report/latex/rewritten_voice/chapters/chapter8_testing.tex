@@ -71,10 +71,10 @@ The Table~\ref{tab:test_cases} gives an idea of the various test cases along wit
 
 \section{Test Results}
 \label{sec:test_results}
-All automated tests were run on 4 Dec 2026 on the team laptop (Intel i7-13650HX, 16\,GB RAM, Windows 11, Godot 4.7.2, Python 3.12) against the demo build.
+All automated tests were run on 4 Dec 2026 on the team laptop (Intel i7-13650HX, 16\,GB RAM, Windows 11, Godot 4.7.2, Python 3.12) against the demo build. After the DEF-20 fix (stale test assertions) the Godot scripts and the \texttt{pytest} suite were re-run on 9 Dec 2026; the counts below are from that run.
 \begin{itemize}
-    \item \textbf{Godot:} Twenty two out of twenty three headless scripts passed, with 578 individual checks where the script would print a count. The solvability harness checked 4000 layouts, all of which were reachable. The one script which failed to pass was \texttt{benchmark\_inference.gd}. Although its timing results are considered valid (DEF-20), it is asserting 7 policy outputs to only 8 present in the shipped policy.
-    \item \textbf{Python:} out of \texttt{pytest} tests pass. The 5 failures are in \texttt{test\_sb3\_parity} (\texttt{ml/tests}) and \texttt{test\_sim\_v3} (). They are comparisons between the shipped policy and the sim-v3 model files it was meant to replace, so they must be run against the Pilot 2 run (DEF-20).
+    \item \textbf{Godot:} All twenty three headless scripts passed, with 578 individual checks where the script would print a count. The solvability harness checked 4000 layouts, all of which were reachable. \texttt{benchmark\_inference.gd} used to fail because it asserted 7 policy outputs while the shipped policy has 8; it now checks 8 outputs and all 1,000 timed calls return valid outputs (DEF-20, fixed).
+    \item \textbf{Python:} All 204 \texttt{pytest} tests pass, including every test of the new pipeline (\texttt{ml/tests}). The 5 earlier failures were in \texttt{test\_sb3\_parity} (2) and \texttt{test\_sim\_v3} (3): they checked the sim-v3 properties against the shipped Pilot 2 weights file, and now read the archived sim-v3 weights (\texttt{policy\_weights\_v3.json}) those checks were written for (DEF-20, fixed).
 \end{itemize}
 
 \begin{itemize}
@@ -294,7 +294,7 @@ DEF-01 to DEF-09 were fixed before Mid-1 (see the Mid-1 report). Defects found i
 \scriptsize DEF-17 & \scriptsize Overlay controls kept keyboard focus, so the BSP/static toggle re-fired on every dodge & \scriptsize Focus mode off (26 Nov) \\
 \scriptsize DEF-18 & \scriptsize \texttt{BSPGenerator.gd} failed to parse on Godot 4.7 (negative bit shift) & \scriptsize Fixed (26 Nov); TC-17 \\
 \scriptsize DEF-19 & \scriptsize Plain retrain on the ridge Judge exploited the Judge & \scriptsize Caught by the exploit check, not shipped; TC-24 \\
-\scriptsize DEF-20 & \scriptsize Three test files still assert the Mid-1 policy (7 outputs, sim-v3 parity) & \scriptsize Open: update the assertions to the Pilot 2 policy (FYP-2 week 1) \\
+\scriptsize DEF-20 & \scriptsize Three test files still assert the Mid-1 policy (7 outputs, sim-v3 parity) & \scriptsize Fixed (9 Dec): benchmark checks 8 outputs; sim-v3 tests read \texttt{policy\_weights\_v3.json}; 23/23 and 204/204 pass \\
 \bottomrule
 \end{longtable}
 

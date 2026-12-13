@@ -260,10 +260,10 @@ jobs:
             2>&1 | tee godot_solvability_output.txt
           echo "Solvability harness passed."
 
-      - name: GDScript unit/integration tests (TC-01, TC-02, TC-10, telemetry)
+      - name: GDScript unit/integration tests (TC-01, TC-02, TC-10, telemetry, audio, HUD, boss)
         run: |
           set -o pipefail
-          for t in test_damage_telemetry test_cold_start test_static_baseline test_telemetry_fallback test_archetype_mix test_enemy_archetypes test_swarm_room test_animations test_overlay_sync test_telemetry_logger test_playtest_flow test_bsp_generator test_bsp_main_flow test_difficulty_upgrades; do
+          for t in test_damage_telemetry test_cold_start test_static_baseline test_telemetry_fallback test_archetype_mix test_enemy_archetypes test_swarm_room test_animations test_overlay_sync test_telemetry_logger test_playtest_flow test_bsp_generator test_bsp_main_flow test_difficulty_upgrades test_apex_and_leash test_audio test_boss_cheat_button test_dungeon_structure test_final_boss test_final_boss_main test_game_hud test_judge_model test_stale_portal_escape; do
             echo "::group::$t"
             timeout 120 "$GODOT" --headless \
               --path godot_prototype \

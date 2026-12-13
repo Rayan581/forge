@@ -21,6 +21,7 @@ func _ready() -> void:
 func _build() -> void:
 	_root = Control.new()
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.theme = ForgeUI.theme()
 	add_child(_root)
 	_root.add_child(ForgeUI.dimmer(0.82))
 
@@ -29,6 +30,7 @@ func _build() -> void:
 	_root.add_child(center)
 	var card := ForgeUI.panel(40)
 	center.add_child(card)
+	ForgeUI.pop_in.call_deferred(card, 0.3) # deferred: the card needs its laid-out size for the pivot
 	var col := ForgeUI.vbox(12)
 	card.add_child(col)
 
@@ -74,11 +76,14 @@ func _build() -> void:
 func _list(title: String, accent: Color, items: Array) -> VBoxContainer:
 	var v := ForgeUI.vbox(6)
 	v.custom_minimum_size = Vector2(286, 0)
-	var t := ForgeUI.label(title, 14, accent)
+	var t := ForgeUI.overline(title, accent)
 	v.add_child(t)
 	for it in items:
 		var h := ForgeUI.hbox(8)
-		var dot := ForgeUI.label("•", 14, accent)
+		var dot := ColorRect.new() # square pixel bullet
+		dot.color = accent
+		dot.custom_minimum_size = Vector2(6, 6)
+		dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		h.add_child(dot)
 		h.add_child(ForgeUI.label(str(it), 14, ForgeUI.TEXT))
 		v.add_child(h)

@@ -7,6 +7,18 @@ var cell_size: float = 24.0
 var cell_spacing: float = 6.0
 var reveal_exit: bool = false # set true by DefenseOverlay's Auto-Kill testing toggle
 
+const DIRS := {"N": Vector2i(0, -1), "S": Vector2i(0, 1), "E": Vector2i(1, 0), "W": Vector2i(-1, 0)}
+
+# Room colours from the shared UI palette (ForgeUI).
+const C_UNKNOWN := Color(0.16, 0.19, 0.27)
+const C_START := Color("3f8fb8")
+const C_EXIT := Color("8e5fd6")
+const C_HAZARD := Color("b8383f")
+const C_TREASURE := Color("d9ab3f")
+const C_CLEARED := Color("4fa878")
+const C_ACTIVE := Color("a8553a")
+const C_EDGE := Color("05070c")
+
 func set_dungeon_data(p_rooms: Dictionary, p_start: Vector2i) -> void:
 	rooms_data = p_rooms
 	current_player_grid_pos = p_start
@@ -22,11 +34,38 @@ func update_player_pos(p_pos: Vector2i) -> void:
 		rooms_data[p_pos].is_visited = true
 	queue_redraw()
 
+## Fog of war (GameSettings.minimap_fog, off by default): a room is drawn when visited, when it is
+## the player's room, when the exit is revealed (Auto-Kill testing), or as an outline when a door of
+## a visited room leads to it. Without fog every room is drawn, as before.
+func is_room_shown(pos: Vector2i) -> bool:
+	if not rooms_data.has(pos):
+		return false
+	if not GameSettings.minimap_fog:
+		return true
+	var r = rooms_data[pos]
+	if r.is_visited or pos == current_player_grid_pos:
+		return true
+	if reveal_exit and r.room_type == DungeonGenerator.RoomType.EXIT:
+		return true
+	return _next_to_visited(pos)
+
+func _next_to_visited(pos: Vector2i) -> bool:
+	for d in DIRS.keys():
+		var n: Vector2i = pos + DIRS[d]
+		if rooms_data.has(n) and (rooms_data[n].is_visited or n == current_player_grid_pos):
+			var back := {"N": "S", "S": "N", "E": "W", "W": "E"}[d] as String
+			if rooms_data[n].doors.get(back, false):
+				return true
+	return false
+
 ## Maps world space (room world_pos / size) into the panel, so rooms keep their relative sizes.
+## Everything is snapped to whole pixels so it reads as pixel art next to the HUD.
 func _draw() -> void:
+	# Frame first (same pixel frame as the HUD card).
+	draw_style_box(ForgeUI.frame("frame_hud", 0, 0), Rect2(Vector2.ZERO, size))
 	if rooms_data.is_empty():
 		return
-	var pad = 8.0
+	var pad = 12.0
 	var lo = Vector2(INF, INF)
 	var hi = Vector2(-INF, -INF)
 	for pos in rooms_data.keys():
@@ -36,58 +75,66 @@ func _draw() -> void:
 	var extent = hi - lo
 	var scl = minf((size.x - 2.0 * pad) / extent.x, (size.y - 2.0 * pad) / extent.y)
 	var origin = (size - extent * scl) / 2.0 - lo * scl
-	
-	# Draw Background Panel
-	draw_rect(Rect2(0, 0, size.x, size.y), Color(0.08, 0.09, 0.13, 0.85))
-	draw_rect(Rect2(0, 0, size.x, size.y), Color(0.25, 0.35, 0.5, 0.7), false, 1.5)
-	
-	# Draw Corridors between connected rooms (door to door, centre lines)
+
+	# Corridors between connected rooms (centre to centre), only between rooms that are drawn.
 	for pos in rooms_data.keys():
+		if not is_room_shown(pos):
+			continue
 		var rc = rooms_data[pos]
-		var c0 = origin + rc.world_pos * scl
-		if rc.doors["E"] and rooms_data.has(pos + Vector2i(1, 0)):
-			draw_line(c0, origin + rooms_data[pos + Vector2i(1, 0)].world_pos * scl, Color(0.4, 0.45, 0.55), 2.0)
-		if rc.doors["S"] and rooms_data.has(pos + Vector2i(0, 1)):
-			draw_line(c0, origin + rooms_data[pos + Vector2i(0, 1)].world_pos * scl, Color(0.4, 0.45, 0.55), 2.0)
-			
-	# Draw Rooms
+		var c0: Vector2 = (origin + rc.world_pos * scl).floor()
+		for d in ["E", "S"]:
+			var n: Vector2i = pos + DIRS[d]
+			if rc.doors[d] and rooms_data.has(n) and is_room_shown(n):
+				var c1: Vector2 = (origin + rooms_data[n].world_pos * scl).floor()
+				draw_rect(Rect2(c0.min(c1) - Vector2(1, 1), (c1 - c0).abs() + Vector2(2, 2)), Color(0.36, 0.41, 0.52))
+
+	# Rooms.
 	for pos in rooms_data.keys():
+		if not is_room_shown(pos):
+			continue
 		var r = rooms_data[pos]
-		var rsz = Vector2(maxf(r.size.x * scl, 4.0), maxf(r.size.y * scl, 4.0))
-		var rc0 = origin + r.world_pos * scl
-		var rx = rc0.x - rsz.x / 2.0
-		var ry = rc0.y - rsz.y / 2.0
-		var r_rect = Rect2(rx, ry, rsz.x, rsz.y)
-		var min_dim = minf(rsz.x, rsz.y)
-		
+		var rsz := Vector2(maxf(roundf(r.size.x * scl), 4.0), maxf(roundf(r.size.y * scl), 4.0))
+		var rc0: Vector2 = (origin + r.world_pos * scl).floor()
+		var r_rect := Rect2((rc0 - rsz / 2.0).floor(), rsz)
+
 		# When Auto-Kill testing mode is on, reveal the exit room (the one with
 		# the door/portal) even before the player has ever set foot in it.
 		var is_exit_revealed = reveal_exit and r.room_type == DungeonGenerator.RoomType.EXIT
-		
-		var room_color = Color(0.2, 0.22, 0.28) # Unvisited
-		if r.is_visited or is_exit_revealed:
+		var known: bool = r.is_visited or is_exit_revealed
+
+		if GameSettings.minimap_fog and not known and pos != current_player_grid_pos:
+			# Fog: a room seen only through a door is an outline.
+			draw_rect(r_rect, Color(C_UNKNOWN, 0.5))
+			draw_rect(r_rect, Color(0.36, 0.41, 0.52), false, 2.0)
+			continue
+
+		var room_color := C_UNKNOWN
+		if known:
 			if r.room_type == DungeonGenerator.RoomType.START:
-				room_color = Color(0.2, 0.55, 0.85)
+				room_color = C_START
 			elif r.room_type == DungeonGenerator.RoomType.EXIT:
-				room_color = Color(0.75, 0.3, 0.85)
+				room_color = C_EXIT
 			elif r.room_type == DungeonGenerator.RoomType.HAZARD:
-				room_color = Color(0.85, 0.3, 0.25)
+				room_color = C_HAZARD
 			elif r.room_type == DungeonGenerator.RoomType.TREASURE:
-				room_color = Color(0.95, 0.8, 0.25)
+				room_color = C_TREASURE
 			elif r.is_cleared:
-				room_color = Color(0.25, 0.75, 0.45)
+				room_color = C_CLEARED
 			else:
-				room_color = Color(0.65, 0.35, 0.35)
-				
+				room_color = C_ACTIVE
+
 		draw_rect(r_rect, room_color)
-		draw_rect(r_rect, Color(0.1, 0.12, 0.16), false, 1.0)
-		
+		# pixel bevel: light top edge, dark outline
+		draw_rect(Rect2(r_rect.position, Vector2(r_rect.size.x, 2)), room_color.lightened(0.25))
+		draw_rect(r_rect, C_EDGE, false, 2.0)
+
 		# Ring marker so a revealed-but-unvisited exit room reads clearly as
 		# "the room with the door", distinct from one you've already explored.
 		if is_exit_revealed and not r.is_visited:
-			draw_arc(rc0, min_dim * 0.32, 0, TAU, 12, Color(1, 1, 1, 0.9), 1.5)
-		
-		# Current player marker
+			draw_rect(Rect2(rc0 - Vector2(3, 3), Vector2(6, 6)), Color(1, 1, 1, 0.9), false, 2.0)
+
+		# Current player marker: white frame + square pip.
 		if pos == current_player_grid_pos:
 			draw_rect(r_rect.grow(2.0), Color(1, 1, 1), false, 2.0)
-			draw_circle(rc0, 3.5, Color(1, 1, 1))
+			draw_rect(Rect2(rc0 - Vector2(3, 3), Vector2(6, 6)), C_EDGE)
+			draw_rect(Rect2(rc0 - Vector2(2, 2), Vector2(4, 4)), Color(1, 1, 1))

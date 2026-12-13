@@ -14,10 +14,23 @@ var current_player_room_pos: Vector2i = Vector2i.ZERO
 var auto_kill_enabled: bool = false # Defense Panel testing toggle
 
 # Camera Trauma Shake System
+# Two layers: (1) trauma = smooth noise shake (squared falloff) for big events, (2) kick = a short
+# directional push along the hit direction so impacts "read" which way they came from.
+# Per event: hit dealt = kick only (3 px), kill = trauma 0.18 + kick 5 px, damage taken = trauma
+# 0.30 + kick 7 px along the hit, hazard = 0.28, death = 0.55.
 var camera_trauma: float = 0.0
-var trauma_decay: float = 3.6 # Recovers 0.4 trauma in ~0.11s (crisp hit punch)
-var max_shake_offset: Vector2 = Vector2(15.0, 11.0)
-var max_shake_roll: float = 0.04
+var trauma_decay: float = 2.6 # trauma 0.3 fades in ~0.12 s
+var max_shake_offset: Vector2 = Vector2(12.0, 9.0)
+var max_shake_roll: float = 0.025
+var _shake_noise := FastNoiseLite.new()
+var _shake_time: float = 0.0
+var _kick: Vector2 = Vector2.ZERO
+var _kick_time: float = 0.0
+var _kick_len: float = 0.1
+## Accessibility: GameSettings.screen_shake (UI toggle) switches all shake/kick off; this 0..1
+## multiplier tunes intensity. Hit-stop can be disabled with [accessibility] hit_stop = false.
+var screen_shake_scale: float = 1.0
+var _hitstop_lost_at_level_start: float = 0.0
 
 # Snapshot of telemetry + a clock at the moment the current level began
 var level_start_time_msec: int = 0
@@ -58,12 +71,17 @@ var tutorial: TutorialLevel = null
 var final_boss_trigger_score: int = 0
 
 func _ready() -> void:
+	add_to_group("forge_main") # combat feedback entry point (camera_kick / enemy_kill_feedback)
+	_shake_noise.seed = 1337
+	_shake_noise.frequency = 0.9
+	HitStop.release()
 	difficulty_manager = DifficultyManager.new()
 	# Initialize Level 1 calibration parameters
 	difficulty_manager.apply_calibration_level(1)
 	
 	telemetry_logger = TelemetryLogger.new()
 	settings = GameSettings.new().load_from_disk()
+	_load_feel_settings()
 	_apply_session_consent()
 	dungeon_generator = DungeonGenerator.new()
 	_apply_cmdline_mode()
@@ -107,6 +125,7 @@ func _ready() -> void:
 	player.position = Vector2(-9999, -9999)
 	player.set_physics_process(false)
 	defense_overlay.visible = false
+	Sfx.music(&"menu")
 
 ## `-- --mode=forge|static|bsp` picks the experimental condition for scripted runs (developer builds
 ## only; playtest builds always run FORGE). The Defense Panel can switch it too.
@@ -143,6 +162,7 @@ func _on_consent_decided(consent: bool) -> void:
 		_begin_run(true)
 
 func _on_settings_changed() -> void:
+	_load_feel_settings()
 	_apply_session_consent()
 	main_menu.refresh_settings()
 
@@ -157,6 +177,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not event.is_action_pressed("ui_cancel") or event.is_echo():
 		return
 	if _can_pause():
+		HitStop.release()
 		var where := "Tutorial" if in_tutorial else "Floor %d" % current_dungeon_level
 		pause_menu.open("%s  ·  %s" % [where, _fmt_time(telemetry_logger.elapsed_seconds)])
 		get_viewport().set_input_as_handled()
@@ -173,6 +194,7 @@ func _fmt_time(sec: float) -> String:
 
 ## Pause menu -> Return to Main Menu: store what was played, then start from a clean slate.
 func _return_to_main_menu() -> void:
+	HitStop.release()
 	pause_menu.close_silently()
 	_save_session_if_played()
 	telemetry_logger.start_new_session() # the next run is its own session
@@ -195,9 +217,11 @@ func _return_to_main_menu() -> void:
 	player.set_physics_process(false)
 	defense_overlay.visible = false
 	main_menu.show_menu()
+	Sfx.music(&"menu")
 
 ## Pause menu -> Quit Game.
 func _quit_game() -> void:
+	HitStop.release()
 	pause_menu.close_silently()
 	_save_session_if_played()
 	telemetry_logger.close()
@@ -238,6 +262,7 @@ func _begin_run(with_tutorial: bool) -> void:
 
 ## Builds the hand-made tutorial floor (TutorialLevel). No telemetry floor is opened for it.
 func build_tutorial() -> void:
+	HitStop.release()
 	in_tutorial = true
 	_apply_session_consent() # recording off while in the tutorial
 	current_dungeon_level = 0
@@ -255,7 +280,7 @@ func build_tutorial() -> void:
 		r_inst.room_entered.connect(_on_room_entered)
 		r_inst.enemy_killed.connect(func(): add_camera_trauma(0.18))
 		r_inst.enemy_damaged_in_room.connect(func(amount, p): spawn_damage_floater(p, amount, false))
-		r_inst.player_hit_hazard.connect(func(): add_camera_trauma(0.30))
+		r_inst.player_hit_hazard.connect(func(): add_camera_trauma(0.28))
 		r_inst.dungeon_escaped.connect(_on_dungeon_escaped)
 		active_rooms[pos] = r_inst
 	var start_pos: Vector2i = dungeon_generator.start_room_pos
@@ -265,6 +290,9 @@ func build_tutorial() -> void:
 	player.reset(data[start_pos].world_pos)
 	_floor_transition = false
 	level_built_frame = Engine.get_process_frames()
+	Sfx.intensity(0.0)
+	Sfx.music(&"floor")
+	Sfx.play(&"floor_start")
 	if level_splash:
 		level_splash.show_level_announcement(0, true, {
 			"title": "Tutorial",
@@ -278,6 +306,8 @@ func _finish_tutorial() -> void:
 	if not in_tutorial or _floor_transition:
 		return
 	_floor_transition = true
+	HitStop.release()
+	Sfx.play(&"portal_enter")
 	in_tutorial = false
 	tutorial = null
 	telemetry_logger.start_new_session() # nothing counted during the tutorial carries over
@@ -295,34 +325,106 @@ func _process(delta: float) -> void:
 	telemetry_logger.record_frame(delta) # [telemetry] frame-time stats per floor
 	defense_overlay.update_telemetry_ui()
 	
-	# Camera follows player smoothly with trauma shake
+	# Hit-stop safety: never leave time_scale low under a pause/menu or past its end time.
+	if HitStop.active and get_tree().paused:
+		HitStop.release()
+	HitStop.watchdog()
+
+	# Camera follows player smoothly with trauma shake + directional kick. Real-time clock so the
+	# shake keeps moving (smoothly) during a hit-stop freeze.
 	if is_instance_valid(player):
 		camera.global_position = player.global_position
-		
+		var real_dt := delta / maxf(Engine.time_scale, 0.01)
+		_shake_time += real_dt
+		var off := Vector2.ZERO
+		var rot := 0.0
 		if camera_trauma > 0.0:
-			camera_trauma = maxf(0.0, camera_trauma - trauma_decay * delta)
-			var shake_amount = camera_trauma * camera_trauma
-			camera.offset = Vector2(
-				max_shake_offset.x * shake_amount * randf_range(-1.0, 1.0),
-				max_shake_offset.y * shake_amount * randf_range(-1.0, 1.0)
-			)
-			camera.rotation = max_shake_roll * shake_amount * randf_range(-1.0, 1.0)
-		else:
-			camera.offset = Vector2.ZERO
-			camera.rotation = 0.0
+			camera_trauma = maxf(0.0, camera_trauma - trauma_decay * real_dt)
+			var shake_amount := camera_trauma * camera_trauma * screen_shake_scale
+			var t := _shake_time * 60.0
+			off = Vector2(max_shake_offset.x * shake_amount * _shake_noise.get_noise_2d(t, 0.0),
+				max_shake_offset.y * shake_amount * _shake_noise.get_noise_2d(0.0, t))
+			rot = max_shake_roll * shake_amount * _shake_noise.get_noise_2d(t, t)
+		if _kick_time > 0.0:
+			_kick_time = maxf(0.0, _kick_time - real_dt)
+			var k := _kick_time / _kick_len
+			off += _kick * (k * k) * screen_shake_scale # snap out, ease back
+		if not GameSettings.screen_shake: # toggled off mid-shake
+			camera_trauma = 0.0
+			_kick_time = 0.0
+			off = Vector2.ZERO
+			rot = 0.0
+		camera.offset = off.round() # whole pixels: no sub-pixel shimmer on the pixel art
+		camera.rotation = rot
 
 func add_camera_trauma(amount: float) -> void:
+	if not GameSettings.screen_shake:
+		return
 	camera_trauma = clampf(camera_trauma + amount, 0.0, 1.0)
 
+## Directional camera push of `pixels` along `dir` that eases back over `duration` seconds.
+## A stronger kick replaces a weaker one; weaker kicks during a strong one are ignored.
+func camera_kick(dir: Vector2, pixels: float, duration: float = 0.1) -> void:
+	if not GameSettings.screen_shake or dir == Vector2.ZERO:
+		return
+	var cur := _kick.length() * pow(_kick_time / maxf(_kick_len, 0.001), 2.0)
+	if pixels < cur:
+		return
+	_kick = dir.normalized() * pixels
+	_kick_len = maxf(duration, 0.02)
+	_kick_time = _kick_len
+
+func _load_feel_settings() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(GameSettings.file_path) == OK:
+		screen_shake_scale = clampf(float(cfg.get_value("accessibility", "shake_intensity", 1.0)), 0.0, 1.0)
+		HitStop.enabled = bool(cfg.get_value("accessibility", "hit_stop", true))
+	else:
+		screen_shake_scale = 1.0
+		HitStop.enabled = true
+
+# Damage-number anti-spam: hits on the same spot within MERGE_SEC are summed into one popup, and
+# popups that still overlap are stacked upward instead of drawn on top of each other.
+const FLOATER_MERGE_SEC := 0.12
+const FLOATER_MERGE_DIST := 26.0
+var _recent_floaters: Array = []
+
 func spawn_damage_floater(pos: Vector2, amount: float, is_player_damage: bool, is_heal: bool = false) -> void:
+	var stack := 0
+	var alive: Array = []
+	for f in _recent_floaters:
+		if not is_instance_valid(f) or f.age_sec() > 0.45:
+			continue
+		alive.append(f)
+		if f.is_player_damage != is_player_damage or f.is_heal != is_heal:
+			continue
+		var origin: Vector2 = f.get_meta("origin", f.global_position)
+		if origin.distance_to(pos) < FLOATER_MERGE_DIST:
+			if f.age_sec() < FLOATER_MERGE_SEC and not f.is_kill:
+				f.add_amount(amount)
+				_recent_floaters = alive
+				return
+			stack += 1
+	_recent_floaters = alive
 	var floater = damage_floater_scene.instantiate()
-	floater.global_position = pos + Vector2(randf_range(-6.0, 6.0), -12.0)
+	floater.global_position = pos + Vector2(randf_range(-6.0, 6.0), -14.0 - 12.0 * mini(stack, 3))
+	floater.set_meta("origin", pos)
 	add_child(floater)
 	floater.setup(amount, is_player_damage, is_heal)
+	_recent_floaters.append(floater)
+
+## Called by Enemy (group "forge_main") when a hit kills it: upgrade that hit's popup to a kill pop.
+func enemy_kill_feedback(pos: Vector2) -> void:
+	for f in _recent_floaters:
+		if is_instance_valid(f) and not f.is_player_damage and not f.is_heal and f.age_sec() < 0.2 \
+				and f.get_meta("origin", f.global_position).distance_to(pos) < FLOATER_MERGE_DIST:
+			f.mark_kill()
+			return
 
 func _on_player_damaged(amount: float) -> void:
 	telemetry_logger.record_damage_taken(amount)
-	add_camera_trauma(0.42) # Screen trauma punch on hit
+	add_camera_trauma(0.30) # Screen trauma punch on hit
+	camera_kick(player.last_hit_dir, 7.0, 0.16) # pushed the way the blow travelled
 	spawn_damage_floater(player.global_position, amount, true)
 
 func _on_player_healed(amount: float) -> void:
@@ -336,6 +438,7 @@ func _on_enemy_damaged(amount: float, pos: Vector2) -> void:
 ## floor attempt instead of silently discarding what happened before the rebuild.
 func build_new_dungeon(level_num: int, rebuild: bool = false) -> void:
 	var same_floor_rebuild := rebuild and level_num == telemetry_logger.floor_num
+	HitStop.release()
 	current_dungeon_level = level_num
 	var is_calibrating = difficulty_manager.is_in_calibration(level_num)
 	var cal_data: Dictionary = {}
@@ -393,6 +496,7 @@ func build_new_dungeon(level_num: int, rebuild: bool = false) -> void:
 		telemetry_logger.restart_floor_layout(generated_data.size()) # [telemetry] keeps counters, flags override
 	else:
 		level_start_time_msec = Time.get_ticks_msec()
+		_hitstop_lost_at_level_start = HitStop.lost_msec
 		level_start_deaths = telemetry_logger.total_deaths
 		level_start_damage_taken = telemetry_logger.damage_taken
 		telemetry_logger.begin_floor(level_num, generated_data.size()) # [telemetry] reset per-floor counters, rooms_total
@@ -406,6 +510,14 @@ func build_new_dungeon(level_num: int, rebuild: bool = false) -> void:
 	print("[FORGE][JUDGE] Floor %d: predicted %.1f/5 stars (%s, old formula %d/100%s)" % [
 		level_num, judge.stars, judge.source, judge.formula_score,
 		", outside training range" if judge.ood > 0.0 else ""])
+	# Music: the floor loop's tension layer follows the Judge's prediction; the Final Boss has its own theme.
+	if difficulty_manager.final_boss_active:
+		Sfx.music(&"boss")
+		Sfx.sting(&"sting_boss")
+	else:
+		Sfx.intensity(float(judge.difficulty))
+		Sfx.music(&"floor")
+		Sfx.play(&"floor_start")
 	if level_splash and difficulty_manager.final_boss_active:
 		level_splash.show_final_boss_announcement(current_dungeon_level, final_boss_trigger_score)
 	elif level_splash:
@@ -438,7 +550,8 @@ func _on_player_health_changed(curr: float, max_val: float) -> void:
 	defense_overlay.update_player_hp(curr, max_val)
 
 func _on_player_died() -> void:
-	add_camera_trauma(0.65) # Strong shake on death
+	HitStop.release() # the death beat should play at full speed
+	add_camera_trauma(0.55) # Strong shake on death
 	telemetry_logger.record_death()
 	telemetry_logger.save_to_file()
 	
@@ -472,13 +585,18 @@ func _on_dungeon_escaped() -> void:
 	if Engine.get_process_frames() - level_built_frame < MIN_FLOOR_CLEAR_FRAMES:
 		return
 	_floor_transition = true
+	HitStop.release()
+	Sfx.play(&"portal_enter")
 	# Run goal: the Final Boss floor is the last fight. It is scripted, so it records no floor row,
 	# asks no rating and runs no PPO step (the policy and its training data stay untouched).
 	if difficulty_manager.final_boss_active:
 		_on_final_boss_defeated()
 		return
 	# 1. Measure level performance
-	var completion_time_sec = float(Time.get_ticks_msec() - level_start_time_msec) / 1000.0
+	# Wall clock minus the simulated time frozen by hit-stop, so completion_time (a PPO / Judge input)
+	# is not inflated by the hit-stop juice (keeps it comparable with pre-hit-stop telemetry).
+	var hitstop_lost_sec := maxf(0.0, HitStop.lost_msec - _hitstop_lost_at_level_start) / 1000.0
+	var completion_time_sec = maxf(0.0, float(Time.get_ticks_msec() - level_start_time_msec) / 1000.0 - hitstop_lost_sec)
 	var deaths_this_level = telemetry_logger.total_deaths - level_start_deaths
 	var damage_taken_this_level = telemetry_logger.damage_taken - level_start_damage_taken
 	var diff_report = difficulty_manager.calculate_difficulty_score()
@@ -565,6 +683,7 @@ func _on_dungeon_escaped() -> void:
 		# Show PPO Activation celebration banner
 		if level_splash:
 			level_splash.show_ppo_activation_banner()
+			Sfx.sting(&"sting_ppo")
 			# Allow player to read the activation message before loading floor 6
 			await get_tree().create_timer(2.4).timeout
 
@@ -612,7 +731,9 @@ func _on_dungeon_escaped() -> void:
 func _on_final_boss_defeated() -> void:
 	print("[FORGE][GOAL] Final Boss defeated on Floor %d -> game complete" % current_dungeon_level)
 	telemetry_logger.save_to_file()
+	HitStop.release()
 	player.set_physics_process(false)
+	Sfx.music(&"victory")
 	victory_screen.open("Floors cleared: %d  ·  Time: %s  ·  Deaths: %d" % [
 		current_dungeon_level, _fmt_time(telemetry_logger.elapsed_seconds), telemetry_logger.total_deaths])
 
@@ -627,11 +748,11 @@ func _ask_floor_rating(floor_num: int) -> void:
 		telemetry_logger.set_perceived_difficulty(floor_num, float(value))
 
 func _on_enemy_killed() -> void:
-	add_camera_trauma(0.18) # Satisfying tactile punch on kill
+	add_camera_trauma(0.18) # Satisfying tactile punch on kill (plus the directional kick from Player)
 	telemetry_logger.record_enemy_defeated()
 
 func _on_player_hit_hazard() -> void:
-	add_camera_trauma(0.30)
+	add_camera_trauma(0.28)
 	telemetry_logger.record_hazard_hit()
 
 func _on_pickup_collected(_type: String) -> void:

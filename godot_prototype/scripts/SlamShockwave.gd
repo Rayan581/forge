@@ -26,6 +26,7 @@ func _draw() -> void:
 	var t := clampf(age / duration, 0.0, 1.0)
 	var r := max_radius * (0.35 + 0.65 * t)
 	var a := 1.0 - t
-	draw_circle(Vector2.ZERO, r, Color(color.r, color.g, color.b, 0.22 * a))
-	draw_arc(Vector2.ZERO, r, 0, TAU, 48, Color(color.r, color.g, color.b, 0.9 * a), 5.0 * a + 1.0)
-	draw_arc(Vector2.ZERO, r * 0.7, 0, TAU, 40, Color(1, 0.9, 0.7, 0.6 * a), 2.0)
+	# Pixel rings (2-unit grid) so the shockwave matches the slam telegraph and the sprites
+	PixelDraw.disc(self, Vector2.ZERO, r, Color(color.r, color.g, color.b, 0.16 * a))
+	PixelDraw.ring(self, Vector2.ZERO, r, Color(color.r, color.g, color.b, 0.9 * a), 3 if t < 0.4 else (2 if t < 0.75 else 1))
+	PixelDraw.ring(self, Vector2.ZERO, r * 0.7, Color(1, 0.9, 0.7, 0.55 * a))

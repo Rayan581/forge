@@ -148,7 +148,7 @@ SC-02 & In-engine inference latency & median $<1.0$\,ms per call & Met: mean 0.2
 SC-03 & Frame rate & $\ge 60$\,FPS at $1280\times720$ & Met on the team laptop: per-floor p95 frame time 9.2\,ms on average, never above 16.7\,ms over 179 real floors \\
 SC-04 & Cold-start calibration & $CR_0 \in [10, 95]$ after 5 floors & Met (headless test \texttt{test\_cold\_start}) \\
 SC-05 & Fault tolerance & No crash with missing weights & Met (heuristic fallback) \\
-SC-06 & CI pass rate & All CI jobs green on \texttt{main} & Partly met: 22/23 Godot scripts and 199/204 pytest tests pass; the 6 failures are out-of-date assertions (DEF-20) \\
+SC-06 & CI pass rate & All CI jobs green on \texttt{main} & Met: 23/23 Godot scripts and 204/204 pytest tests pass after the stale assertions were fixed (DEF-20, 9 Dec 2026) \\
 SC-07 & Difficulty error rate DER (pacing error) & $\le 0.15$ & Not met by the shipped policy in sim-v4 (0.29); met in the physics simulator by the Mid-1 policy (0.13); not yet measured with humans \\
 SC-08 & Judge prediction error & MAE $\le 0.15$ on $[0,1]$, better than the linear formula & Met on real ratings: ridge MAE 0.112 vs 0.120 for the calibrated formula (6 players, leave-one-player-out); margin small \\
 SC-09 & Convergence time & Pacing error $\le 0.15$ within 3--4 floors after a skill change & Met in simulation: the shipped policy recovers in 3 floors (sim-v4) \\

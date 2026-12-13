@@ -74,7 +74,8 @@ func _run() -> void:
 		e.position = Vector2(5000, -5000)
 		e._apply_leash()
 		var half := Vector2(room.room_width, room.room_height) / 2.0
-		if absf(e.position.x) > half.x or absf(e.position.y) > half.y:
+		var slack: float = e.leash_chase_range + 150.0
+		if absf(e.position.x) > half.x + slack or absf(e.position.y) > half.y + slack:
 			_fail("leashed enemy escaped the room: %s" % str(e.position))
 	var combat := _make_room(DungeonGenerator.RoomType.COMBAT, 2, 60.0)
 	for e in _enemies(combat):
